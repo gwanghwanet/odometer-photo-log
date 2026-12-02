@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Pull Request는 받지 않습니다
+    url: https://github.com/gwanghwanet/odometer-photo-log#기여
+    about: 버그·제안은 Issues로 받습니다. 자세한 내용은 README의 "기여"를 봐 주세요.

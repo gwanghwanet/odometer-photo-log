@@ -1,0 +1,21 @@
+name: 기능 제안 (Feature request)
+description: 새 기능이나 고칠 점을 제안할 때
+title: "[제안] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        제안해 주셔서 고맙습니다. 실제 기록 값, 사진의 촬영 위치, 차량번호, API 키는 넣지 말아 주세요.
+  - type: textarea
+    id: problem
+    attributes:
+      label: 지금 불편한 점
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: 제안
+    validations:
+      required: true

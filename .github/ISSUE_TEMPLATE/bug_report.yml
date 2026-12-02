@@ -1,0 +1,63 @@
+name: 버그 신고 (Bug report)
+description: 앱이 예상과 다르게 동작할 때
+title: "[버그] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        올리기 전에 확인해 주세요. **API 키(`sk-ant-…`), 실제 기록 값, 사진의 촬영 위치, 차량번호**가 글이나 첨부에 보이지 않게 해 주세요.
+        재현할 때는 저장소의 `samples/` 파일을 쓰면 개인 정보 걱정 없이 올릴 수 있습니다.
+  - type: input
+    id: os
+    attributes:
+      label: 운영체제
+      placeholder: 예) Windows 11
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Python 버전
+      description: "`python --version` 결과"
+      placeholder: 예) 3.12.4
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: 쓰던 방식
+      options:
+        - API 키로 자동 판독
+        - 수동 입력 모드 (키 없음)
+        - 서버 없이 HTML 파일로 열기
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 재현 단계
+      placeholder: |
+        1. run.bat 실행
+        2. samples/photos의 사진 4장 올리기
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 기대한 결과
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 실제 결과
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: 오류 문구
+      description: 화면이나 run.bat 창에 나온 문구. API 키가 보이면 지운 뒤 붙여 주세요.
+      render: text

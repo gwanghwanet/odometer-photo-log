@@ -1,0 +1,61 @@
+name: 다른 차종 계기판 판독 요청 (Dashboard support request)
+description: 아직 확인하지 않은 차종이나 계기판의 숫자 판독을 요청할 때
+title: "[계기판] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        지금 확인된 범위는 **기아·현대 내연기관 차의 한국어 계기판**입니다.
+
+        **사진을 올리기 전에 꼭 확인해 주세요.**
+        - 캡처 도구(**Win+Shift+S**)로 계기판 **숫자 부분만** 잘라 새 이미지로 저장해 올려 주세요. 새로 만든 캡처에는 촬영 위치가 남지 않습니다.
+        - **번호판, 위치, 내비게이션 화면, 개인 정보**가 보이지 않게 해 주세요.
+        - 원본 사진을 그대로 올린다면, 가능하면 **위치 정보(EXIF)를 지운 뒤** 올려 주세요. Windows의 파일 속성 › 자세히 › "속성 및 개인 정보 제거"는 파일 형식(HEIC 등)에 따라 위치가 남을 수 있습니다.
+  - type: input
+    id: car
+    attributes:
+      label: 제조사·차종
+      placeholder: 예) ○○ 전기차
+    validations:
+      required: true
+  - type: dropdown
+    id: energy
+    attributes:
+      label: 에너지 종류
+      options:
+        - 휘발유
+        - 경유
+        - LPG
+        - 전기
+        - 수소
+        - 하이브리드
+        - 기타
+    validations:
+      required: true
+  - type: input
+    id: cluster
+    attributes:
+      label: 계기판 종류·표시 언어
+      placeholder: 예) 디지털 계기판, 한국어
+  - type: textarea
+    id: screens
+    attributes:
+      label: 사진 속 화면과 값
+      description: 화면 제목과, 사진에 보이는 숫자의 이름·단위를 적어 주세요.
+      placeholder: |
+        예) "주행 정보" 화면: 거리 48.3 km, 전비 6.1 km/kWh, 시간 01:12
+    validations:
+      required: true
+  - type: textarea
+    id: photos
+    attributes:
+      label: 사진
+      description: 위 안내대로 숫자 부분만 자른 사진을 끌어다 놓아 주세요.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 개인 정보 확인
+      options:
+        - label: 사진에 번호판, 위치, 내비게이션 화면, 개인 정보가 보이지 않습니다.
+          required: true

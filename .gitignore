@@ -1,0 +1,38 @@
+# ── 내 데이터: 기록, 미리보기, 백업, 차계부 내보내기, CSV·엑셀 (저장소에 올리지 않음)
+/data/
+records*.json
+미리보기/
+백업/
+
+# ── 비밀값
+/.env
+.env.*
+!/.env.example
+
+# ── 만들어지는 파일
+/odometer-photo-log.html
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# ── 사진·표·압축 파일은 samples/와 docs/ 안의 것만 올림
+*.jpg
+*.jpeg
+*.JPG
+*.JPEG
+*.heic
+*.HEIC
+*.heif
+*.png
+*.xlsx
+*.csv
+*.zip
+~$*
+!/samples/**
+!/docs/**
+
+# ── OS
+Thumbs.db
+desktop.ini
+.DS_Store

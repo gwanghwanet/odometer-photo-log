@@ -1,0 +1,2673 @@
+<title>계기판 사진 기록</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one working column. App bar (install / PC folders), upload strip, a one-line summary, then the log table, which folds into cards on phones. */
+/*
+ * Colors and type follow the Colophon skin of the Gwanghwa.log blog (Colophon 1.1.2, skin/style.css):
+ * an editorial page on cream "newsprint", sections divided by rules instead of boxes,
+ * heavy black headings, large copper numbers, mono uppercase labels, 4px corners, no shadows.
+ * The page is always light (the user's choice), even when the system is dark. The dark set below
+ * applies only with data-theme="dark" on <html>, which nothing sets today.
+ * Light and dark are chosen separately, not inverted. Status and fuel (sky blue) colors come from
+ * the skin's category palette; the error red is a matching pick because the skin has none.
+ */
+:root {
+  --bg: #f7f4ee;
+  --surface: #fbf9f5;
+  --sunk: #efebe3;
+  --ink: #1c1b19;
+  --ink-2: #4d4943;
+  --muted: #6f6a63;
+  --line: #ddd7cc;
+  --line-strong: #cdc6b9;
+  --rule: #1c1b19;
+  --accent: #9a531f;
+  --accent-big: #b5652a;
+  --accent-fill: #9a531f;
+  --accent-fill-hover: #85461a;
+  --accent-ink: #ffffff;
+  --accent-soft: #efddd0;
+  --accent-line: #d6b296;
+  --focus: #9a531f;
+  --fuel: #3d5f93;
+  --fuel-soft: #dfe9f8;
+  --fuel-line: #b4c8e6;
+  --ok: #3d7457;
+  --ok-soft: #dcf0e4;
+  --warn: #85692a;
+  --warn-soft: #f7efcf;
+  --bad: #a8402f;
+  --bad-soft: #f6e0da;
+  --odo-cell: #e8e2d7;
+  --toast-bg: #1c1b19;
+  --toast-fg: #f7f4ee;
+  /* the photo viewer is dark in both themes, so dashboard photos read the same */
+  --viewer-bg: rgba(20, 20, 20, 0.95);
+  --viewer-fg: #efe9df;
+  --viewer-muted: #a8a196;
+  --viewer-line: rgba(239, 233, 223, 0.22);
+  --font-body: "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+  --font-num: "JetBrains Mono", ui-monospace, "SFMono-Regular", "Cascadia Mono", Consolas, monospace;
+  /* labels: mono for Latin letters and digits, Pretendard for Hangul */
+  --font-label: "JetBrains Mono", "Pretendard Variable", Pretendard, "Malgun Gothic", monospace;
+  --r: 4px;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --bg: #141414; --surface: #1d1c1a; --sunk: #1b1a19; --ink: #efe9df; --ink-2: #c2bbb0; --muted: #8a847a;
+  --line: #34312d; --line-strong: #45413b; --rule: #efe9df;
+  --accent: #e9b887; --accent-big: #e0a36b; --accent-fill: #e0a36b; --accent-fill-hover: #e9b887; --accent-ink: #141414;
+  --accent-soft: #3f3735; --accent-line: #6a5443; --focus: #e9b887;
+  --fuel: #b7cdf0; --fuel-soft: #2b3546; --fuel-line: #43526b;
+  --ok: #b3dcc3; --ok-soft: #29392f; --warn: #ead9a0; --warn-soft: #3d3826; --bad: #f0a597; --bad-soft: #3f2a26;
+  --odo-cell: #2a2825; --toast-bg: #efe9df; --toast-fg: #141414;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.55;
+}
+button, select, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+a { color: var(--accent); }
+
+.wrap {
+  max-width: 1160px;
+  margin: 0 auto;
+  padding-block: 28px 72px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+/* Masthead: a 2px rule in the text color over a heavy heading, like the skin's section titles */
+header { border-top: 2px solid var(--rule); padding-top: 12px; }
+header .kicker {
+  margin: 0 0 6px; font-family: var(--font-num); font-size: 11px; font-weight: 600;
+  letter-spacing: .2em; text-transform: uppercase; color: var(--accent);
+}
+header h1 { font-size: 2.1rem; font-weight: 900; letter-spacing: -0.03em; line-height: 1.2; margin: 0; text-wrap: balance; }
+header p { margin: 8px 0 0; color: var(--ink-2); font-weight: 300; max-width: 66ch; }
+
+/* Small labels: mono and uppercase for Latin; Hangul stays in Pretendard with light tracking (wide tracking breaks Korean words apart) */
+.summary dt, th, .props dt, .appbar .lbl, td[data-label]::before {
+  font-family: var(--font-label); font-weight: 600; letter-spacing: .05em; text-transform: uppercase;
+}
+
+.btn {
+  border: 1px solid var(--line-strong); background: var(--surface);
+  padding: 6px 12px; border-radius: var(--r); font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap;
+}
+.btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--accent-ink); font-weight: 700; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-fill-hover); border-color: var(--accent-fill-hover); color: var(--accent-ink); }
+.btn.danger-armed { border-color: var(--bad); color: var(--bad); background: var(--bad-soft); }
+
+/* App bar: install button in a browser, folder tools in the installed app */
+.appbar {
+  display: flex; flex-direction: column; gap: 10px;
+  padding: 12px 0; background: transparent;
+  border-block: 1px solid var(--line-strong); font-size: 13.5px;
+}
+.appbar .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.appbar .row > p { margin: 0; flex: 1 1 340px; min-width: 0; color: var(--muted); }
+.appbar .row > p b { color: var(--ink); font-weight: 600; }
+.appbar .lbl { font-size: 11.5px; color: var(--muted); min-width: 7.5em; }
+.appbar .path {
+  font-family: var(--font-num); font-size: 13px;
+  border: 1px solid var(--line-strong); border-radius: var(--r); padding: 5px 8px;
+  background: var(--surface); flex: 1 1 240px; min-width: 0;
+}
+.appbar code { font-family: var(--font-num); font-size: 12.5px; background: var(--sunk); padding: 2px 6px; border-radius: 3px; overflow-wrap: anywhere; }
+.appbar .saved { font-size: 12px; color: var(--muted); }
+.scan { border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.scan ul { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; border-block: 1px solid var(--line); background: var(--surface); }
+.scan li { border-bottom: 1px solid var(--line); }
+.scan li:last-child { border-bottom: 0; }
+.scan label { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 10px; cursor: pointer; }
+.scan label:hover { background: var(--sunk); }
+.scan .fname { overflow-wrap: anywhere; }
+.scan .fmeta { font-family: var(--font-num); font-size: 12px; color: var(--muted); white-space: nowrap; }
+.scan .zip { font-family: var(--font-num); font-size: 10.5px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--fuel); background: var(--fuel-soft); border-radius: 3px; padding: 0 5px; margin-left: 6px; }
+
+/* Upload strip */
+.drop {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 18px 20px;
+  background: var(--surface);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r);
+  cursor: pointer;
+  transition: border-color .15s, background-color .15s;
+}
+.drop:hover, .drop.over { border-color: var(--accent-line); background: var(--accent-soft); }
+.drop:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.drop input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.drop .gauge { color: var(--accent-big); display: block; }
+.drop strong { display: block; font-size: 1.1rem; font-weight: 800; letter-spacing: -0.02em; }
+.drop .hint { color: var(--muted); font-size: 13px; }
+.drop .pick {
+  background: var(--accent-fill); color: var(--accent-ink);
+  font-weight: 700; font-size: 14px;
+  padding: 9px 16px; border-radius: var(--r); white-space: nowrap;
+}
+.drop:hover .pick { background: var(--accent-fill-hover); }
+.drop .picks { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.drop .pick2 {
+  border: 1px solid var(--accent-line); color: var(--accent); background: var(--surface);
+  font-weight: 700; font-size: 14px; padding: 8px 14px; border-radius: var(--r); cursor: pointer; white-space: nowrap;
+}
+.drop .pick2:hover { background: var(--accent-soft); }
+.drop .reader { grid-column: 1 / -1; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 10px; margin-top: 4px; }
+.drop .reader b { color: var(--ink); font-weight: 600; }
+
+/* Summary line */
+/* Summary line: columns split by hairlines, big copper numbers over mono labels */
+.summary { display: flex; flex-wrap: wrap; gap: 12px 0; margin: 0; padding: 0; }
+.summary div { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 2px 28px 2px 0; margin-right: 24px; border-right: 1px solid var(--line); }
+.summary div:last-child { border-right: 0; margin-right: 0; }
+.summary dt { font-size: 11.5px; color: var(--muted); }
+.summary dd { margin: 0; font-size: 1.65rem; font-weight: 900; letter-spacing: -0.02em; line-height: 1.15; color: var(--accent-big); font-variant-numeric: tabular-nums; }
+.summary dd small { font-size: 12px; color: var(--muted); font-weight: 400; letter-spacing: 0; margin-left: 6px; }
+
+/* Log: no box, a heavy rule on top and hairlines between rows */
+.log { background: transparent; border-top: 2px solid var(--rule); min-width: 0; }
+.toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px;
+  padding: 12px 0; border-bottom: 1px solid var(--line-strong);
+}
+.seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r); overflow: hidden; margin-right: auto; }
+.seg button {
+  border: 0; background: var(--surface); padding: 6px 12px; font-size: 13px; font-weight: 500; cursor: pointer;
+  border-right: 1px solid var(--line); white-space: nowrap;
+}
+.seg button:last-child { border-right: 0; }
+.seg button span { font-family: var(--font-num); font-size: 12px; color: var(--muted); margin-left: 4px; }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 700; box-shadow: inset 0 -2px 0 var(--accent-big); }
+.seg button[aria-pressed="true"] span { color: inherit; opacity: .75; }
+.progress { font-size: 13px; color: var(--accent); display: inline-flex; align-items: center; gap: 8px; }
+
+.banner {
+  display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap;
+  margin: 14px 0 0; padding: 12px 14px;
+  background: var(--sunk); border-left: 2px solid var(--accent-big); border-radius: 0;
+  font-size: 13.5px; color: var(--muted);
+}
+.banner p { margin: 0; flex: 1 1 320px; min-width: 0; }
+.banner b { color: var(--ink); font-weight: 600; }
+
+.copybox { margin: 14px 0 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+.copybox textarea { width: 100%; height: 120px; font-family: var(--font-num); font-size: 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--sunk); color: var(--ink); padding: 8px; }
+
+.tablewrap { overflow-x: auto; padding: 0 0 8px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th {
+  font-size: 11.5px; color: var(--muted);
+  text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line-strong); white-space: nowrap;
+}
+td { padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+tbody tr:last-child td { border-bottom: 0; }
+th.num, td.num { text-align: right; white-space: nowrap; }
+tr.rec.is-ex { color: var(--muted); }
+tr.rec.is-ex .odo { color: var(--ink); }
+
+.c-thumb { width: 80px; min-width: 80px; }
+.c-thumb img, .c-thumb .ph {
+  display: block; width: 72px; height: 54px; max-width: 100%; object-fit: cover;
+  border-radius: 2px; background: var(--sunk); border: 1px solid var(--line);
+}
+.c-thumb .ph { display: grid; place-items: center; color: var(--line-strong); }
+.thumbbtn { display: block; padding: 0; border: 0; background: none; border-radius: 3px; cursor: zoom-in; }
+.thumbbtn:hover img, .thumbbtn:hover .ph { outline: 2px solid var(--accent-big); outline-offset: 1px; }
+
+/* Large view of one photo, with the values read from it for comparison */
+.viewer {
+  position: fixed; inset: 0; z-index: 30;
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+  background: var(--viewer-bg); color: var(--viewer-fg);
+  padding: calc(10px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+}
+.viewer .vbar { display: flex; align-items: center; gap: 12px; min-width: 0; padding-bottom: 8px; }
+.viewer #viewcap { flex: 1 1 auto; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+.viewer .vnav { display: flex; gap: 6px; }
+.vbtn {
+  min-width: 40px; height: 36px; border-radius: var(--r); border: 1px solid var(--viewer-line);
+  background: transparent; color: var(--viewer-fg); font-size: 18px; cursor: pointer;
+}
+.vbtn:hover:not(:disabled) { background: var(--viewer-line); }
+.vbtn:disabled { opacity: .35; cursor: default; }
+.viewer .vstage { display: grid; place-items: center; min-height: 0; overflow: hidden; }
+.viewer #viewimg { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 0; background: #000; }
+.viewer .vnote { margin: 8px 0 0; font-size: 13px; color: var(--viewer-muted); text-align: center; }
+.viewer .vfacts { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 10px 0 0; justify-content: center; }
+.viewer .vfacts div { display: flex; flex-direction: column; }
+.viewer .vfacts dt { font-family: var(--font-label); font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--viewer-muted); }
+.viewer .vfacts dd { margin: 0; font-family: var(--font-num); font-size: 15px; font-variant-numeric: tabular-nums; }
+.c-date { white-space: nowrap; }
+.c-date .d1 { display: block; font-weight: 600; }
+.c-date .d2 { display: block; font-size: 12px; color: var(--muted); font-family: var(--font-num); }
+.c-date .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.loc { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 500; text-decoration: none; padding: 2px 6px; border-radius: 3px; background: var(--sunk); }
+.loc:hover { text-decoration: underline; }
+
+.kind {
+  font-size: 12.5px; font-weight: 700; padding: 3px 6px; border-radius: var(--r);
+  border: 1px solid var(--line-strong); background: var(--surface); cursor: pointer;
+}
+.kind.trip { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+.kind.fuel { color: var(--fuel); border-color: var(--fuel-line); background: var(--fuel-soft); }
+.kind.none { color: var(--warn); border-color: var(--warn); background: var(--warn-soft); }
+.kind:disabled { cursor: default; opacity: 1; }
+
+.f-input {
+  background: transparent;
+  border: 1px solid transparent; border-radius: var(--r);
+  padding: 4px 6px; width: 5.2em; text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.f-input:hover:not([readonly]) { border-color: var(--line); }
+.f-input:focus { outline: none; border-color: var(--focus); background: var(--surface); box-shadow: 0 0 0 3px var(--accent-soft); }
+.f-input[readonly] { cursor: default; }
+.f-input::placeholder { color: var(--line-strong); }
+.u { font-size: 12px; color: var(--muted); margin-left: 2px; }
+
+/* Odometer: one boxed cell per digit, like the counter on the cluster */
+.f-input.odo {
+  --n: 6;
+  font-family: var(--font-num); font-weight: 500; font-size: 15px;
+  letter-spacing: .35ch; text-align: left;
+  padding: 3px 0 3px .175ch;
+  width: calc(var(--n) * 1.35ch + .2ch + 2px);
+  background-image: repeating-linear-gradient(90deg, var(--odo-cell) 0 calc(1.35ch - 2px), transparent calc(1.35ch - 2px) 1.35ch);
+  background-size: calc(var(--n) * 1.35ch) 100%;
+  background-repeat: no-repeat;
+  border-radius: 4px;
+}
+.f-input.odo:focus { background-color: var(--surface); }
+
+.diff { font-family: var(--font-num); font-size: 13px; color: var(--muted); white-space: nowrap; }
+.diff.neg { color: var(--warn); }
+.diff.same { font-family: var(--font-body); }
+
+.chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; font-weight: 500; line-height: 1.4;
+  padding: 2px 8px; border-radius: 3px; white-space: nowrap;
+}
+.k-ok { background: var(--ok-soft); color: var(--ok); }
+.k-warn { background: var(--warn-soft); color: var(--warn); }
+.k-bad { background: var(--bad-soft); color: var(--bad); }
+.k-accent { background: var(--accent-soft); color: var(--accent); }
+.k-muted { background: var(--sunk); color: var(--muted); }
+.k-outline { border: 1px solid var(--line-strong); color: var(--muted); padding: 1px 7px; }
+.chip.pulse::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: pulse 1.1s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .chip.pulse::before { animation: none; } }
+tr.rec.is-dup > td:not(.c-act):not(.c-stat) { opacity: .5; }
+tr.rec.is-dup { background: var(--sunk); }
+.act.keep { color: var(--accent); font-weight: 700; }
+#dups[aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
+.c-stat .note { display: block; font-size: 12px; color: var(--muted); margin-top: 4px; max-width: 22ch; white-space: normal; }
+
+/* Car-log (마카롱 내보내기) rows shown in the same table as the photos */
+#joincar[aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
+.k-car { background: var(--surface); color: var(--ink-2); border: 1px solid var(--line-strong); padding: 1px 7px; }
+.k-miss { background: var(--warn-soft); color: var(--warn); }
+tr.rec.is-car > td { color: var(--ink-2); }
+tr.rec.is-car > td.c-thumb { box-shadow: inset 2px 0 0 var(--line-strong); }
+.carmark {
+  display: block; width: 72px; padding: 5px 0; text-align: center;
+  font-family: var(--font-label); font-size: 11px; font-weight: 700; letter-spacing: .05em; color: var(--muted);
+  border: 1px dashed var(--line-strong); border-radius: 2px;
+}
+.kindtag { display: inline-block; font-size: 12.5px; font-weight: 700; padding: 3px 6px; border-radius: var(--r); border: 1px solid var(--line-strong); white-space: nowrap; }
+.kindtag.trip { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+.kindtag.fuel { color: var(--fuel); border-color: var(--fuel-line); background: var(--fuel-soft); }
+.kindtag.etc { color: var(--ink-2); background: var(--sunk); }
+.odo-t { font-family: var(--font-num); font-weight: 500; font-size: 15px; }
+.nil { color: var(--line-strong); }
+.joininfo { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
+.joininfo .note { flex-basis: 100%; margin-top: 0; }
+
+.c-act { white-space: nowrap; text-align: right; }
+.act {
+  font-size: 13px; color: var(--muted); background: none; border: 0;
+  padding: 4px 7px; border-radius: var(--r); cursor: pointer;
+}
+.act:hover { color: var(--ink); background: var(--sunk); }
+.act[aria-expanded="true"] { color: var(--accent); background: var(--accent-soft); }
+
+tr.details td { background: var(--sunk); padding: 14px 16px; border-bottom: 1px solid var(--line-strong); }
+.props { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px 24px; margin: 0; }
+.props div { min-width: 0; }
+.props dt { font-size: 11.5px; color: var(--muted); }
+.props dd { margin: 2px 0 0; font-size: 14px; overflow-wrap: anywhere; }
+.props input[type="datetime-local"] {
+  font-size: 14px; background: var(--surface);
+  border: 1px solid var(--line-strong); border-radius: var(--r); padding: 4px 8px; max-width: 100%;
+}
+.props .acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
+.props .fuelhead { grid-column: 1 / -1; font-weight: 800; color: var(--fuel); border-top: 2px solid var(--fuel); padding-top: 10px; }
+.props .fuelhead .u { font-weight: 400; margin-left: 6px; }
+.props .fin {
+  font-size: 14px; background: var(--surface); width: 9em; max-width: 100%;
+  border: 1px solid var(--line-strong); border-radius: var(--r); padding: 4px 8px; font-variant-numeric: tabular-nums;
+}
+.props input.fin[data-f="place"] { width: 14em; }
+.props .fin:focus { outline: none; border-color: var(--fuel-line); box-shadow: 0 0 0 3px var(--fuel-soft); }
+
+.empty { text-align: center; color: var(--muted); padding: 36px 16px; }
+
+footer { font-size: 12.5px; color: var(--muted); padding: 12px 0 0; border-top: 1px solid var(--line-strong); }
+footer p { max-width: 84ch; }
+footer p { margin: 0 0 4px; }
+
+.toast {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  display: flex; align-items: center; gap: 14px;
+  background: var(--toast-bg); color: var(--toast-fg);
+  padding: 10px 14px 10px 16px; border-radius: var(--r); font-size: 14px;
+  max-width: calc(100% - 32px); z-index: 20;
+}
+.toast button { background: none; border: 0; color: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; padding: 2px 4px; white-space: nowrap; }
+
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Phones: each record becomes a card */
+@media (max-width: 760px) {
+  header h1 { font-size: 1.75rem; }
+  .summary { gap: 14px 16px; }
+  .summary div { flex: 1 1 40%; border-right: 0; margin-right: 0; padding-right: 0; }
+  .summary dd { font-size: 1.35rem; }
+  .drop { grid-template-columns: auto minmax(0, 1fr); }
+  .drop .picks { grid-column: 1 / -1; justify-self: start; }
+  .seg { margin-right: 0; width: 100%; }
+  .seg button { flex: 1 1 0; padding-inline: 6px; }
+  .tablewrap { overflow-x: visible; padding: 0; }
+  table, tbody, tr, td { display: block; }
+  thead { display: none; }
+  tr.rec {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-areas:
+      "thumb date date"
+      "thumb kind stat"
+      "dist odo odo"
+      "fuel time diff"
+      "act act act";
+    gap: 10px 12px;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  tr.rec td { border: 0; padding: 0; text-align: left; min-width: 0; }
+  td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); margin-bottom: 2px; }
+  .c-thumb { grid-area: thumb; width: auto; min-width: 0; }
+  .thumbbtn { width: 100%; }
+  .c-thumb img, .c-thumb .ph { width: 100%; height: auto; aspect-ratio: 4 / 3; }
+  .c-date { grid-area: date; white-space: normal; }
+  .c-kind { grid-area: kind; }
+  .c-stat { grid-area: stat; }
+  .c-dist { grid-area: dist; }
+  .c-odo { grid-area: odo; }
+  .c-fuel { grid-area: fuel; }
+  .c-time { grid-area: time; }
+  .c-diff { grid-area: diff; }
+  .c-act { grid-area: act; text-align: left; margin-left: -7px; }
+  .f-input { text-align: left; padding-left: 4px; border-color: var(--line); }
+  .f-input[readonly] { border-color: transparent; padding-left: 0; }
+  .f-input.odo { border-color: transparent; }
+  tr.details { display: block; }
+  tr.details td { display: block; border-radius: 0; margin: -4px 0 12px; }
+  tbody tr.rec:last-of-type { border-bottom: 0; }
+}
+</style>
+
+<div class="wrap">
+  <header>
+    <p class="kicker">Odometer Log</p>
+    <h1>계기판 사진 기록</h1>
+    <p>계기판 사진을 올리면 사진 속성에서 찍은 날짜와 위치를 읽고, 주행 정보 화면은 구간 기록으로, 누적 정보 화면은 주유 기록으로 나눠 정리합니다.</p>
+  </header>
+
+  <section class="appbar" id="appbar" hidden></section>
+
+  <label class="drop" id="drop" for="file">
+    <input type="file" id="file" accept="image/*,.heic,.heif,.zip,application/zip" multiple>
+    <svg class="gauge" width="40" height="40" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+      <path d="M6 28a14 14 0 1 1 28 0" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+      <path d="M20 28 28.5 17" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+      <circle cx="20" cy="28" r="2.6" fill="currentColor"/>
+      <path d="M9.5 19.5l2 1.2M14 13.6l1.2 2M26 13.6l-1.2 2M30.5 19.5l-2 1.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+    </svg>
+    <span>
+      <strong>계기판 사진 올리기</strong>
+      <span class="hint">끌어다 놓거나 눌러서 고르세요. 여러 장을 한 번에 올릴 수 있습니다. JPG, PNG, HEIC, zip</span>
+    </span>
+    <span class="picks"><span class="pick">사진 고르기</span><button type="button" class="pick2" id="pickdir">폴더째 고르기</button></span>
+    <span class="reader" id="reader">사진 판독 기능을 준비하는 중입니다.</span>
+  </label>
+  <input type="file" id="dir" webkitdirectory multiple hidden>
+
+  <dl class="summary" id="summary"></dl>
+
+  <section class="log" aria-label="기록">
+    <div class="toolbar">
+      <div class="seg" role="group" aria-label="기록 종류">
+        <button type="button" data-v="all" aria-pressed="true">전체<span id="n-all"></span></button>
+        <button type="button" data-v="trip" aria-pressed="false">구간 기록<span id="n-trip"></span></button>
+        <button type="button" data-v="fuel" aria-pressed="false">주유 기록<span id="n-fuel"></span></button>
+      </div>
+      <button class="btn" id="joincar" type="button" hidden aria-pressed="false"></button>
+      <button class="btn" id="dups" type="button" hidden aria-pressed="false" title="같은 값을 여러 번 찍은 사진은 가장 선명한 사진 하나만 남기고 숨깁니다"></button>
+      <span class="progress" id="progress" hidden></span>
+      <button class="btn" id="stop" type="button" hidden>판독 중지</button>
+      <button class="btn primary" id="readrest" type="button" hidden></button>
+      <button class="btn" id="copy" type="button">표 복사</button>
+      <button class="btn" id="xlsx" type="button" hidden title="차계부(마카롱) 내보내기와 같은 시트 구성(내차정보·주유(충전)·정비·기타·주행)으로 data 폴더에 저장합니다">엑셀 저장</button>
+      <button class="btn" id="csv" type="button">CSV 저장</button>
+      <button class="btn" id="clear" type="button">모두 지우기</button>
+    </div>
+    <div class="banner" id="exbanner" hidden>
+      <p><b>예시</b> 샘플 이미지 값으로 채운 예시 줄입니다. 날짜가 빈 5줄은 사진 속성(EXIF)이 없는 사진, 아래 2줄은 EXIF 촬영일이 있는 사진의 예입니다. 사진을 올리면 이 예시는 사라집니다.</p>
+      <button class="btn" id="exclose" type="button">예시 닫기</button>
+    </div>
+    <div class="copybox" id="copybox" hidden>
+      <label for="copytext">이 화면에서는 자동 복사가 막혀 있습니다. 아래 내용이 선택되어 있으니 Ctrl+C(⌘C)로 복사해 엑셀에 붙여 넣으세요.</label>
+      <textarea id="copytext" readonly></textarea>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col"><span class="sr">사진</span></th>
+            <th scope="col" id="th-date">촬영일</th>
+            <th scope="col">종류</th>
+            <th scope="col" class="num" id="th-dist">거리</th>
+            <th scope="col" class="num">총 주행거리</th>
+            <th scope="col" class="num">연비</th>
+            <th scope="col" class="num">주행시간</th>
+            <th scope="col" class="num" title="같은 종류의 직전 기록과 총 주행거리 비교">직전 대비</th>
+            <th scope="col">상태</th>
+            <th scope="col"><span class="sr">작업</span></th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer>
+    <p>종류는 계기판 화면 제목으로 나눕니다. "주행 정보"는 구간 기록, "누적 정보"는 주유 기록이고, 표에서 바꿀 수 있습니다. 직전 대비는 같은 종류의 직전 기록과 총 주행거리를 비교한 값입니다. 같은 화면을 여러 번 찍어 종류·총 주행거리·거리가 모두 같은 사진은 가장 선명한 한 장만 남기고 숨기며, 숨긴 사진은 합계와 엑셀·CSV에서 빠집니다.</p>
+    <p>찍은 날짜는 사진 속성의 EXIF 촬영일을 먼저 쓰고, 없으면 파일 이름의 날짜, 그다음 파일 수정 시각 순으로 찾습니다. 촬영 위치는 사진에 GPS 정보가 있을 때만 표시됩니다.</p>
+    <p>사진 속성은 이 기기 안에서 읽습니다. 숫자를 읽을 때만 사진이 Claude에게 전달되고, 이때 위치 같은 사진 속성은 빠집니다. 원본 사진은 저장하지 않고 기록과 작은 미리보기만 남깁니다.</p>
+    <p>run.bat으로 열면 <code>data/차계부</code> 폴더의 가장 최근 차계부(마카롱) 내보내기 엑셀도 읽어 <b>마카롱 기록 함께 보기</b>로 한 표에 보여 줍니다. 같은 주유(총 주행거리 5 km·2일 이내)와 같은 날 같은 총 주행거리의 주행은 한 줄로 합치고, 마카롱 기록은 읽기만 합니다. 엑셀·CSV 저장과 표 복사는 지금처럼 사진 기록만 담습니다.</p>
+  </footer>
+</div>
+
+<div class="toast" id="toast" role="status" hidden><span id="toastmsg"></span><button type="button" id="toastbtn" hidden></button></div>
+
+<div class="viewer" id="viewer" hidden role="dialog" aria-modal="true" aria-labelledby="viewcap">
+  <div class="vbar">
+    <span id="viewcap"></span>
+    <span class="vnav">
+      <button type="button" class="vbtn" id="vprev" aria-label="이전 사진" title="이전 사진 (←)">‹</button>
+      <button type="button" class="vbtn" id="vnext" aria-label="다음 사진" title="다음 사진 (→)">›</button>
+      <button type="button" class="vbtn" id="vclose" aria-label="닫기" title="닫기 (Esc)">✕</button>
+    </span>
+  </div>
+  <div class="vstage" id="vstage"><img id="viewimg" alt=""><p class="vnote" id="vnote" hidden></p></div>
+  <dl class="vfacts" id="vfacts"></dl>
+</div>
+
+<script>
+"use strict";
+
+/* ---------- constants ---------- */
+const KEY = "odolog.v1";
+/* Record format v2 (docs/data-format.md): every row also says which vehicle, energy and quantity unit it is for.
+   v1 rows get the defaults when they are loaded; saving always writes v2. */
+const FORMAT_VERSION = 2;
+const ENERGY_TYPES = ["gasoline", "diesel", "lpg", "electric", "hydrogen", "hybrid"];
+const UNITS = ["L", "kWh", "kg"];
+const ROW_DEFAULTS = { vehicle_id: "default", energy_type: "gasoline", unit: "L" };
+const SKEY = "odolog.settings.v1";
+const DATA_DIR = "~/Documents/계기판 주행기록";
+const PROMPT = `You are reading a photo of a car instrument cluster with a Korean-language display (Kia / Hyundai style). Read these values exactly as they are shown:
+
+- screen: the title of the info screen in the centre display, exactly as written, for example "주행 정보", "누적 정보" or "주행 후 정보". null if there is no such title.
+- distance_km: the number in the "거리" row of that screen, in km (for example 48.3).
+- odometer_km: the total odometer, the whole number followed by "km" along the bottom edge of the centre display, usually 5 to 7 digits. Do not confuse it with 주행가능거리 (range) at the top, or with the speed.
+- fuel_economy_kmpl: the "연비" row, in km/L.
+- drive_time: the "시간" row, as "HH:MM".
+- range_km: the "주행가능거리" value (distance to empty, next to the fuel pump icon at the top), in km.
+
+Use null for any value that is not on the screen. If the photo is blurry, still give your best reading of every digit and set confidence to "low". Set is_cluster to false if the photo is not a car instrument cluster.
+
+Reply with only one JSON object with exactly these keys:
+{"is_cluster": boolean, "screen": string or null, "distance_km": number or null, "odometer_km": integer or null, "fuel_economy_kmpl": number or null, "drive_time": "HH:MM" or null, "range_km": integer or null, "confidence": "high" | "medium" | "low", "note": string}
+
+"note" is a short Korean remark (under 40 characters) about anything uncertain, or "" when everything is clear.`;
+
+const KIND = {
+  trip: { t: "구간", long: "구간 기록", dist: "구간 주행거리" },
+  fuel: { t: "주유", long: "주유 기록", dist: "누적 거리" },
+};
+const STATUS = {
+  inspecting: { t: "확인 중", k: "muted" },
+  queued: { t: "대기", k: "muted" },
+  reading: { t: "읽는 중", k: "accent", pulse: true },
+  done: { t: "완료", k: "ok" },
+  edited: { t: "수정함", k: "ok" },
+  check: { t: "확인 필요", k: "warn" },
+  manual: { t: "직접 입력", k: "muted" },
+  failed: { t: "실패", k: "bad" },
+  stopped: { t: "중단됨", k: "muted" },
+  unsupported: { t: "판독 불가", k: "warn" },
+  notcluster: { t: "계기판 아님", k: "warn" },
+  example: { t: "예시", k: "outline" },
+};
+const DSRC = {
+  exif: { t: "EXIF 촬영일", k: "ok" },
+  "exif-mod": { t: "EXIF 저장 시각", k: "warn" },
+  name: { t: "파일명 기준", k: "warn" },
+  file: { t: "파일 수정일", k: "warn" },
+  manual: { t: "직접 입력", k: "muted" },
+  none: { t: "날짜 없음", k: "muted" },
+};
+const CONF = { high: "높음", medium: "보통", low: "낮음" };
+const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
+const IMG_RE = /\.(jpe?g|png|webp|gif|heic|heif)$/i;
+
+/* Example rows shown only until the first upload. Values match the synthetic images in samples/ (not real records). */
+const EX_DEVICE = { make: "Odometer Photo Log sample", model: "Synthetic image", software: "", offset: "+09:00", lat: null, lng: null };
+const EXAMPLES = [
+  { n: 1, kind: "trip", dist: 22.0, odo: 12508, fuel: 11.3, time: "00:54", range: 295 },
+  { n: 2, kind: "trip", dist: 92.9, odo: 12579, fuel: 15.5, time: "02:01", range: 229 },
+  { n: 3, kind: "trip", dist: 36.0, odo: 12615, fuel: 13.0, time: "01:21", range: 177 },
+  { n: 4, kind: "trip", dist: 35.7, odo: 12651, fuel: 15.2, time: "00:47", range: 139 },
+  { n: 5, kind: "trip", dist: 14.5, odo: 12501, fuel: 10.3, time: "00:40", range: 304 },
+].map(e => ({
+  id: "ex" + e.n, example: true, name: `예시 사진 ${e.n}.jpg`, type: "image/jpeg", size: null, lastModified: null,
+  date: null, dateSource: "none", exif: null, kind: e.kind, screen: "주행 정보", dist: e.dist, odo: e.odo, fuel: e.fuel,
+  time: e.time, range: e.range, conf: "high", note: "", status: "example", thumb: null, w: 1280, h: 720, ...ROW_DEFAULTS,
+})).concat([
+  {
+    id: "ex6", example: true, name: "sample_01_trip.jpg", type: "image/jpeg", size: 45323, lastModified: null,
+    date: "2026-01-05 08:31:10", dateSource: "exif", exif: { ...EX_DEVICE, dateOriginal: "2026-01-05 08:31:10", width: 1280, height: 720 },
+    kind: "trip", screen: "주행 정보", dist: 48.3, odo: 12345, fuel: 14.2, time: "01:12", range: 512,
+    conf: "high", note: "", status: "example", thumb: null, w: 1280, h: 720, ...ROW_DEFAULTS,
+  },
+  {
+    id: "ex7", example: true, name: "sample_03_total.jpg", type: "image/jpeg", size: 45593, lastModified: null,
+    date: "2026-01-07 19:10:05", dateSource: "exif", exif: { ...EX_DEVICE, dateOriginal: "2026-01-07 19:10:05", width: 1280, height: 720 },
+    kind: "fuel", screen: "누적 정보", dist: 412.6, odo: 12418, fuel: 13.5, time: "09:41", range: 605,
+    conf: "high", note: "", status: "example", thumb: null, w: 1280, h: 720, ...ROW_DEFAULTS,
+  },
+]);
+
+/* ---------- state ---------- */
+let rows = [];
+let showExamples = true;
+let view = "all";
+let importedSources = new Set();   // zip / folder files already brought in
+const files = new Map();           // row id -> File (this session only)
+const converted = new Map();       // row id -> JPEG made from a HEIC (installed app only)
+const ctrls = new Map();           // row id -> AbortController
+const openDetails = new Set();
+const queue = [];
+let active = 0;
+const MAX_ACTIVE = 2;
+const reader = { state: "loading", sample: null, limits: null };
+let downloads;                     // undefined until known, null when this view cannot save files
+const desk = { api: null, state: "none", importDir: "~/Downloads", scan: null, savedAt: null, error: null };
+/* Local app mode: the page is served by app/server.py (run.bat) */
+const local = { token: null, model: "sonnet", dataDir: null, reader: null, lost: false, fastPoll: 0 };
+const LOCAL_BATCH = 5, LOCAL_PARALLEL = 2;
+const localCtrls = new Set();
+let inspDone = 0, inspTotal = 0;
+/* Local app only: the rows of the newest car-log export (마카롱 내보내기 .xlsx in the project folder),
+   shown in the same table as the photos while 'joinCar' is on. Read only; the photo records are not changed. */
+let carlog = { file: null, mtime: null, rows: [] };
+let carlogKey = null;
+let joinCar = true;
+
+/* ---------- helpers ---------- */
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const pad = n => String(n).padStart(2, "0");
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+function fmtLocal(d) {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+function parseLocal(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/.exec(s || "");
+  return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : null;
+}
+function fmtDay(s) {
+  const d = parseLocal(s);
+  return d ? `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())} (${WEEK[d.getDay()]})` : "";
+}
+function fmtFull(s, noTime) {
+  const d = parseLocal(s);
+  if (!d) return "—";
+  return fmtDay(s) + (noTime ? "" : ` ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`);
+}
+function fmtSize(b) {
+  if (b == null) return "—";
+  if (b < 1024) return b + " B";
+  if (b < 1048576) return (b / 1024).toFixed(0) + " KB";
+  return (b / 1048576).toFixed(1) + " MB";
+}
+function fmtNum(n, frac) {
+  return n == null ? "" : n.toLocaleString("ko-KR", { minimumFractionDigits: frac, maximumFractionDigits: frac });
+}
+function toNum(v) {
+  if (v == null || v === "") return null;
+  const n = Number(String(v).replace(/,/g, "").trim());
+  return Number.isFinite(n) ? n : null;
+}
+function toInt(v) { const n = toNum(v); return n == null ? null : Math.round(n); }
+function toTime(v) {
+  if (v == null) return null;
+  const s = String(v).trim();
+  let m = /^(\d{1,3}):(\d{2})$/.exec(s);
+  if (m) return `${pad(+m[1])}:${m[2]}`;
+  m = /^(\d{1,2})(\d{2})$/.exec(s);
+  if (m) return `${pad(+m[1])}:${m[2]}`;
+  return null;
+}
+function minutesOf(t) { const m = /^(\d+):(\d{2})$/.exec(t || ""); return m ? +m[1] * 60 + +m[2] : 0; }
+function guessType(name) {
+  const ext = (name.split(".").pop() || "").toLowerCase();
+  return { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", heic: "image/heic", heif: "image/heif", gif: "image/gif", zip: "application/zip" }[ext] || "";
+}
+const isZipName = n => /\.zip$/i.test(n || "");
+/* Same photo = same file name and size, wherever it came from (folder, zip, picker) */
+const baseKey = k => { const p = String(k || "").split("|"); return ((p[0] || "").split("/").pop() + "|" + (p[1] || "")).toLowerCase(); };
+let renderQueued = false;
+function scheduleRender() {
+  if (renderQueued) return;
+  renderQueued = true;
+  const run = () => { if (!renderQueued) return; renderQueued = false; render(); };
+  requestAnimationFrame(run);
+  setTimeout(run, 400);
+}
+async function pool(items, n, fn) {
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (i < items.length) { const it = items[i++]; await fn(it); }
+  }));
+}
+const isHeic = r => /hei[cf]/i.test(r.type || "") || /\.hei[cf]$/i.test(r.name || "");
+function kindFromScreen(s) {
+  const t = String(s || "");
+  if (/누적/.test(t)) return "fuel";
+  if (/주행/.test(t)) return "trip";
+  return null;
+}
+function mapLink(lat, lng) {
+  return `https://map.kakao.com/link/map/${encodeURIComponent("촬영 위치")},${lat.toFixed(6)},${lng.toFixed(6)}`;
+}
+
+/* ---------- EXIF (file properties) ---------- */
+function isTiffAt(u8, t) {
+  return (u8[t] === 0x49 && u8[t + 1] === 0x49 && u8[t + 2] === 0x2A && u8[t + 3] === 0) ||
+         (u8[t] === 0x4D && u8[t + 1] === 0x4D && u8[t + 2] === 0 && u8[t + 3] === 0x2A);
+}
+function findTiff(u8) {
+  // JPEG: walk the markers up to the start of the image data, look for APP1 "Exif\0\0"
+  if (u8[0] === 0xFF && u8[1] === 0xD8) {
+    let p = 2;
+    while (p + 4 <= u8.length) {
+      if (u8[p] !== 0xFF) return -1;
+      const m = u8[p + 1];
+      if (m === 0xFF) { p++; continue; }
+      if (m === 0xD8 || m === 0x01 || (m >= 0xD0 && m <= 0xD7)) { p += 2; continue; }
+      if (m === 0xDA || m === 0xD9) return -1;
+      const len = (u8[p + 2] << 8) | u8[p + 3];
+      if (m === 0xE1 && u8[p + 4] === 0x45 && u8[p + 5] === 0x78 && u8[p + 6] === 0x69 && u8[p + 7] === 0x66 &&
+          u8[p + 8] === 0 && u8[p + 9] === 0 && isTiffAt(u8, p + 10)) return p + 10;
+      p += 2 + len;
+    }
+    return -1;
+  }
+  // PNG: eXIf chunk holds a bare TIFF block
+  if (u8[0] === 0x89 && u8[1] === 0x50 && u8[2] === 0x4E && u8[3] === 0x47) {
+    let p = 8;
+    while (p + 8 <= u8.length) {
+      const len = ((u8[p] << 24) | (u8[p + 1] << 16) | (u8[p + 2] << 8) | u8[p + 3]) >>> 0;
+      const type = String.fromCharCode(u8[p + 4], u8[p + 5], u8[p + 6], u8[p + 7]);
+      if (type === "eXIf" && isTiffAt(u8, p + 8)) return p + 8;
+      if (type === "IEND") break;
+      p += 12 + len;
+    }
+    return -1;
+  }
+  // HEIC/HEIF/WebP and others: find "Exif\0\0" followed by a TIFF header
+  for (let i = 0; i + 10 < u8.length; i++) {
+    if (u8[i] === 0x45 && u8[i + 1] === 0x78 && u8[i + 2] === 0x69 && u8[i + 3] === 0x66 && u8[i + 4] === 0 && u8[i + 5] === 0 && isTiffAt(u8, i + 6)) return i + 6;
+  }
+  // WebP EXIF chunk without the "Exif" prefix
+  for (let i = 0; i + 12 < u8.length; i++) {
+    if (u8[i] === 0x45 && u8[i + 1] === 0x58 && u8[i + 2] === 0x49 && u8[i + 3] === 0x46 && isTiffAt(u8, i + 8)) return i + 8;
+  }
+  return -1;
+}
+function readExif(u8) {
+  const t = findTiff(u8);
+  if (t < 0) return null;
+  try {
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    const le = u8[t] === 0x49;
+    const g16 = o => dv.getUint16(o, le);
+    const g32 = o => dv.getUint32(o, le);
+    const SIZE = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 9: 4, 10: 8 };
+    const val = (e, type, count) => {
+      const total = (SIZE[type] || 1) * count;
+      const off = total <= 4 ? e + 8 : t + g32(e + 8);
+      if (off + total > u8.length) return null;
+      if (type === 2) {
+        let s = "";
+        for (let i = 0; i < count; i++) { const c = u8[off + i]; if (!c) break; s += String.fromCharCode(c); }
+        return s.trim();
+      }
+      if (type === 1) return u8[off];
+      if (type === 3) return g16(off);
+      if (type === 4) return g32(off);
+      if (type === 5) {
+        const one = o => { const d = g32(o + 4); return d ? g32(o) / d : null; };
+        if (count === 1) return one(off);
+        const arr = [];
+        for (let i = 0; i < Math.min(count, 8); i++) arr.push(one(off + i * 8));
+        return arr;
+      }
+      return null;
+    };
+    const ifd = off => {
+      const out = {};
+      const a = t + off;
+      if (!off || a + 2 > u8.length) return out;
+      const n = g16(a);
+      for (let i = 0; i < n && i < 400; i++) {
+        const e = a + 2 + i * 12;
+        if (e + 12 > u8.length) break;
+        out[g16(e)] = val(e, g16(e + 2), g32(e + 4));
+      }
+      return out;
+    };
+    const ifd0 = ifd(g32(t + 4));
+    const sub = ifd0[0x8769] ? ifd(ifd0[0x8769]) : {};
+    const gps = ifd0[0x8825] ? ifd(ifd0[0x8825]) : {};
+    const dt = s => {
+      const m = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(s || "");
+      return m && m[1] !== "0000" ? `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}:${m[6]}` : null;
+    };
+    const dms = a => Array.isArray(a) && a.length >= 3 && a.slice(0, 3).every(Number.isFinite) ? a[0] + a[1] / 60 + a[2] / 3600 : null;
+    let lat = dms(gps[2]), lng = dms(gps[4]);
+    if (lat != null && /^S/i.test(gps[1] || "")) lat = -lat;
+    if (lng != null && /^W/i.test(gps[3] || "")) lng = -lng;
+    if (lat == null || lng == null || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) { lat = null; lng = null; }
+    let alt = typeof gps[6] === "number" && Number.isFinite(gps[6]) ? gps[6] : null;
+    if (alt != null && gps[5] === 1) alt = -alt;
+    return {
+      make: ifd0[0x010F] || null,
+      model: ifd0[0x0110] || null,
+      software: ifd0[0x0131] || null,
+      dateOriginal: dt(sub[0x9003]),
+      dateDigitized: dt(sub[0x9004]),
+      dateTime: dt(ifd0[0x0132]),
+      offset: sub[0x9011] || sub[0x9010] || null,
+      width: sub[0xA002] || null,
+      height: sub[0xA003] || null,
+      lat, lng, alt: lat != null ? alt : null,
+    };
+  } catch (_) {
+    return null;
+  }
+}
+function dateFromName(name) {
+  const m = /(?:^|\D)(20\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])(?:[ _T-]?([01]\d|2[0-3])[-_.:]?([0-5]\d)[-_.:]?([0-5]\d))?/.exec(name);
+  if (!m) return null;
+  return { date: `${m[1]}-${m[2]}-${m[3]} ${m[4] || "00"}:${m[5] || "00"}:${m[6] || "00"}`, noTime: !m[4] };
+}
+
+/* ---------- zip ---------- */
+function dosTime(d, t) {
+  const y = ((d >> 9) & 0x7f) + 1980, mo = ((d >> 5) & 0x0f) - 1, da = d & 0x1f;
+  const h = (t >> 11) & 0x1f, mi = (t >> 5) & 0x3f, s = (t & 0x1f) * 2;
+  const v = new Date(y, mo, da || 1, h, mi, s).getTime();
+  return Number.isFinite(v) ? v : Date.now();
+}
+function zipName(bytes, utf8) {
+  if (utf8) return new TextDecoder("utf-8").decode(bytes);
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+  catch (_) { try { return new TextDecoder("euc-kr").decode(bytes); } catch (__) { return new TextDecoder().decode(bytes); } }
+}
+/* Returns the photos inside a zip as {file, key, from}. Reads only the parts it needs, so big iCloud zips work. */
+async function unzipPhotos(blob, zipLabel) {
+  const bytesAt = async (start, len) => new Uint8Array(await blob.slice(start, start + len).arrayBuffer());
+  const size = blob.size;
+  const tailLen = Math.min(size, 65557);
+  const tail = await bytesAt(size - tailLen, tailLen);
+  const tdv = new DataView(tail.buffer);
+  let e = -1;
+  for (let i = tail.length - 22; i >= 0; i--) { if (tdv.getUint32(i, true) === 0x06054b50) { e = i; break; } }
+  if (e < 0) throw new Error("zip 파일 형식이 아닙니다");
+  let count = tdv.getUint16(e + 10, true);
+  let cdSize = tdv.getUint32(e + 12, true);
+  let cdOff = tdv.getUint32(e + 16, true);
+  if ((cdOff === 0xFFFFFFFF || count === 0xFFFF || cdSize === 0xFFFFFFFF) && e >= 20 && tdv.getUint32(e - 20, true) === 0x07064b50) {
+    const z64Off = Number(tdv.getBigUint64(e - 20 + 8, true));
+    const z = new DataView((await bytesAt(z64Off, 56)).buffer);
+    if (z.getUint32(0, true) !== 0x06064b50) throw new Error("zip 파일을 읽지 못했습니다");
+    count = Number(z.getBigUint64(32, true));
+    cdSize = Number(z.getBigUint64(40, true));
+    cdOff = Number(z.getBigUint64(48, true));
+  }
+  const cd = await bytesAt(cdOff, cdSize);
+  const dv = new DataView(cd.buffer);
+  const out = [];
+  let p = 0;
+  for (let k = 0; k < count && p + 46 <= cd.length; k++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const flags = dv.getUint16(p + 8, true), method = dv.getUint16(p + 10, true);
+    const mtime = dv.getUint16(p + 12, true), mdate = dv.getUint16(p + 14, true);
+    let csize = dv.getUint32(p + 20, true), usize = dv.getUint32(p + 24, true);
+    const nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
+    let lho = dv.getUint32(p + 42, true);
+    const full = zipName(cd.subarray(p + 46, p + 46 + nlen), flags & 0x800);
+    // ZIP64 extra field holds the real sizes and offset when the 32-bit ones read 0xFFFFFFFF
+    let x = p + 46 + nlen;
+    const xEnd = x + xlen;
+    while (x + 4 <= xEnd) {
+      const id = dv.getUint16(x, true), len = dv.getUint16(x + 2, true);
+      if (id === 0x0001) {
+        let q = x + 4;
+        if (usize === 0xFFFFFFFF) { usize = Number(dv.getBigUint64(q, true)); q += 8; }
+        if (csize === 0xFFFFFFFF) { csize = Number(dv.getBigUint64(q, true)); q += 8; }
+        if (lho === 0xFFFFFFFF) { lho = Number(dv.getBigUint64(q, true)); }
+      }
+      x += 4 + len;
+    }
+    p += 46 + nlen + xlen + clen;
+    const base = full.split(/[\\/]/).pop();
+    if (!base || full.startsWith("__MACOSX/") || base.startsWith("._") || !IMG_RE.test(base)) continue;
+    if (flags & 1) continue; // encrypted
+    const lh = new DataView((await bytesAt(lho, 30)).buffer);
+    if (lh.getUint32(0, true) !== 0x04034b50) continue;
+    const start = lho + 30 + lh.getUint16(26, true) + lh.getUint16(28, true);
+    const comp = blob.slice(start, start + csize);
+    let data;
+    if (method === 0) data = comp;
+    else if (method === 8) data = await new Response(comp.stream().pipeThrough(new DecompressionStream("deflate-raw"))).blob();
+    else continue;
+    const file = new File([data], base, { type: guessType(base), lastModified: dosTime(mdate, mtime) });
+    out.push({ file, key: `${base}|${file.size}`, from: zipLabel });
+  }
+  return out;
+}
+
+/* ---------- images ---------- */
+async function decode(blob) {
+  try { return await createImageBitmap(blob); } catch (_) { return null; }
+}
+function thumbFrom(bmp) {
+  const s = Math.min(1, 168 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(bmp.width * s));
+  c.height = Math.max(1, Math.round(bmp.height * s));
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.72);
+}
+async function prepareImage(row, file) {
+  const src = converted.get(row.id) || file;
+  const lim = reader.limits && reader.limits.images;
+  const types = (lim && lim.mediaTypes) || ["image/jpeg", "image/png", "image/webp", "image/gif"];
+  const max = (lim && lim.maxInputBytes) || 20e6;
+  const type = src.type || guessType(src.name || "");
+  if (types.includes(type) && src.size <= max) return src;
+  const bmp = await decode(src);
+  if (!bmp) return null;
+  const s = Math.min(1, 2400 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * s);
+  c.height = Math.round(bmp.height * s);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  if (bmp.close) bmp.close();
+  return await new Promise(res => c.toBlob(b => res(b), "image/jpeg", 0.9));
+}
+
+/* Local app: a reduced copy (long side 1600 px) kept in data/미리보기 for the large view and for reading */
+async function uploadPreview(row, bmp) {
+  if (desk.state !== "local" || !bmp) return;
+  try {
+    const s = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * s);
+    c.height = Math.round(bmp.height * s);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise(res => c.toBlob(res, "image/jpeg", 0.82));
+    if (!blob) return;
+    const res = await fetch(`/api/preview?id=${encodeURIComponent(row.id)}&name=${encodeURIComponent(row.name)}`,
+      { method: "POST", headers: { "X-OdoLog-Token": local.token }, body: blob });
+    const j = await res.json().catch(() => null);
+    if (j && j.ok) row.preview = j.file;
+  } catch (_) { /* the photo still works without a preview */ }
+}
+async function ensurePreview(row) {
+  if (desk.state !== "local" || row.preview) return;
+  const file = files.get(row.id);
+  if (!file) return;
+  let bmp = await decode(converted.get(row.id) || file);
+  if (!bmp && isHeic(row)) {
+    try { const jpg = await localHeic(file); converted.set(row.id, jpg); bmp = await decode(jpg); } catch (_) { bmp = null; }
+  }
+  if (!bmp) return;
+  await uploadPreview(row, bmp);
+  if (!row.thumb) row.thumb = thumbFrom(bmp);
+  if (bmp.close) bmp.close();
+}
+/* Local app: a smaller JPEG for the Claude API, as base64 */
+async function shrinkForReading(row, file) {
+  const bmp = await decode(converted.get(row.id) || file);
+  if (!bmp) return null;
+  const s = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * s);
+  c.height = Math.round(bmp.height * s);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  if (bmp.close) bmp.close();
+  const url = c.toDataURL("image/jpeg", 0.86);
+  return url.slice(url.indexOf(",") + 1);
+}
+async function api(path, opts = {}) {
+  const headers = { "X-OdoLog-Token": local.token };
+  if (opts.body && typeof opts.body === "string") headers["Content-Type"] = "application/json";
+  const res = await fetch(path, { ...opts, headers });
+  let j = null;
+  try { j = await res.json(); } catch (_) { j = null; }
+  if (!j) j = { error: "http_" + res.status };
+  if (!res.ok && !j.error) j.error = "http_" + res.status;
+  return j;
+}
+const post = (path, obj, signal) => api(path, { method: "POST", body: JSON.stringify(obj || {}), signal });
+async function localHeic(file) {
+  const res = await fetch("/api/heic", { method: "POST", headers: { "X-OdoLog-Token": local.token }, body: file });
+  if (!res.ok) throw new Error("heic " + res.status);
+  return new Blob([await res.arrayBuffer()], { type: "image/jpeg" });
+}
+
+/* HEIC -> JPEG through the Windows HEIF codec (installed app only) */
+const HEIC_PS = `$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+Add-Type -AssemblyName PresentationCore
+$in = __IN__
+$out = __OUT__
+$fs = [IO.File]::OpenRead($in)
+try {
+  $dec = [Windows.Media.Imaging.BitmapDecoder]::Create($fs, [Windows.Media.Imaging.BitmapCreateOptions]::None, [Windows.Media.Imaging.BitmapCacheOption]::OnLoad)
+  $f = $dec.Frames[0]
+  $s = [Math]::Min(1.0, 2400.0 / [Math]::Max($f.PixelWidth, $f.PixelHeight))
+  $src = $f
+  if ($s -lt 1) { $src = New-Object Windows.Media.Imaging.TransformedBitmap($f, (New-Object Windows.Media.ScaleTransform($s, $s))) }
+  $enc = New-Object Windows.Media.Imaging.JpegBitmapEncoder
+  $enc.QualityLevel = 90
+  $enc.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($src))
+  $o = [IO.File]::Create($out)
+  try { $enc.Save($o) } finally { $o.Close() }
+} finally { $fs.Close() }`;
+const psq = s => "'" + String(s).replace(/'/g, "''") + "'";
+function psEncode(script) {
+  let bin = "";
+  for (let i = 0; i < script.length; i++) { const c = script.charCodeAt(i); bin += String.fromCharCode(c & 0xff, c >> 8); }
+  return btoa(bin);
+}
+let convChain = Promise.resolve();
+function convertHeic(file) {
+  const job = convChain.then(async () => {
+    const d = desk.api;
+    const tmp = String(await d.os.tmpdir()).replace(/[\\/]+$/, "");
+    const id = uid();
+    const inP = `${tmp}\\odolog-${id}.heic`, outP = `${tmp}\\odolog-${id}.jpg`;
+    await d.fs.writeFile(inP, new Uint8Array(await file.arrayBuffer()));
+    try {
+      const script = HEIC_PS.replace("__IN__", () => psq(inP)).replace("__OUT__", () => psq(outP));
+      const r = await d.childProcess.exec(`powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${psEncode(script)}`, { timeout: 90000 });
+      if (r.code !== 0) throw new Error((r.stderr || "").trim() || `exit ${r.code}`);
+      const bytes = await d.fs.readFile(outP);
+      return new Blob([bytes], { type: "image/jpeg" });
+    } finally {
+      d.fs.rm(inP, { force: true }).catch(() => {});
+      d.fs.rm(outP, { force: true }).catch(() => {});
+    }
+  });
+  convChain = job.catch(() => {});
+  return job;
+}
+
+/* ---------- storage ---------- */
+function migrate(r) {
+  if (r.dist === undefined) r.dist = r.trip ?? null;
+  delete r.trip;
+  if (r.kind === undefined) r.kind = /누적/.test(r.note || "") ? "fuel" : "trip";
+  // v1 -> v2: vehicle, energy and unit (only one vehicle and gasoline existed before v2)
+  if (typeof r.vehicle_id !== "string" || !r.vehicle_id) r.vehicle_id = ROW_DEFAULTS.vehicle_id;
+  if (!ENERGY_TYPES.includes(r.energy_type)) r.energy_type = ROW_DEFAULTS.energy_type;
+  if (!UNITS.includes(r.unit)) r.unit = ROW_DEFAULTS.unit;
+  if (r.status === "reading" || r.status === "queued" || r.status === "inspecting") { r.status = "stopped"; r.note = "판독이 끝나기 전에 창이 닫혔습니다"; }
+  return r;
+}
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) {
+      const d = JSON.parse(raw);
+      if (Array.isArray(d.rows)) rows = d.rows.filter(r => r && typeof r.id === "string").map(migrate);
+      if (Array.isArray(d.importedSources)) importedSources = new Set(d.importedSources);
+      showExamples = !d.dismissedExamples && rows.length === 0;
+    }
+  } catch (_) { /* storage unavailable: start empty */ }
+  try {
+    const s = JSON.parse(localStorage.getItem(SKEY) || "{}");
+    if (s.view === "trip" || s.view === "fuel") view = s.view;
+    if (typeof s.importDir === "string" && s.importDir) desk.importDir = s.importDir;
+    if (s.model === "sonnet" || s.model === "haiku" || s.model === "opus") local.model = s.model;
+    if (s.joinCar === false) joinCar = false;
+  } catch (_) {}
+}
+function saveSettings() {
+  try { localStorage.setItem(SKEY, JSON.stringify({ view, importDir: desk.importDir, model: local.model, joinCar })); } catch (_) {}
+}
+/* Records read back from a file (installed app or local app) win over this browser's copy */
+function mergeLoaded(d) {
+  if (!d || typeof d !== "object") return;
+  if (Array.isArray(d.rows)) {
+    const ids = new Set(d.rows.map(r => r && r.id));
+    rows = d.rows.filter(r => r && typeof r.id === "string").map(migrate).concat(rows.filter(r => !ids.has(r.id)));
+  }
+  if (Array.isArray(d.importedSources)) d.importedSources.forEach(k => importedSources.add(k));
+  if (rows.length) showExamples = false;
+  desk.savedAt = d.savedAt ? new Date(d.savedAt) : null;
+  scheduleDedupe();
+}
+function snapshot() {
+  return { version: FORMAT_VERSION, rows, importedSources: [...importedSources], dismissedExamples: !showExamples };
+}
+let saveTimer = 0;
+function save() {
+  scheduleDedupe();
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const data = snapshot();
+    try { localStorage.setItem(KEY, JSON.stringify(data)); }
+    catch (_) {
+      try { localStorage.setItem(KEY, JSON.stringify({ ...data, rows: rows.map(r => ({ ...r, thumb: null })) })); } catch (__) {}
+    }
+    if (desk.state === "ready") writeRecordsFile(data);
+    else if (desk.state === "local") writeLocalRecords(data);
+  }, 300);
+}
+let writeChain = Promise.resolve();
+function writeLocalRecords(data) {
+  const body = JSON.stringify({ ...data, savedAt: new Date().toISOString() });
+  writeChain = writeChain.then(async () => {
+    const r = await api("/api/records", { method: "POST", body });
+    if (r.error) throw new Error(r.message || r.error);
+    desk.savedAt = new Date();
+    desk.error = null;
+  }).catch(e => {
+    desk.error = "기록 파일을 저장하지 못했습니다: " + String(e && e.message || e);
+  }).finally(renderAppbar);
+}
+function writeRecordsFile(data) {
+  const fs = desk.api.fs;
+  const path = `${DATA_DIR}/records.json`;
+  const json = JSON.stringify({ ...data, savedAt: new Date().toISOString() });
+  writeChain = writeChain.then(async () => {
+    await fs.mkdir(DATA_DIR, { recursive: true });
+    await fs.writeFile(path + ".tmp", json, "utf8");
+    await fs.rename(path + ".tmp", path);
+    desk.savedAt = new Date();
+    desk.error = null;
+  }).catch(e => {
+    desk.error = "기록 파일을 저장하지 못했습니다: " + String(e && e.message || e);
+  }).finally(renderAppbar);
+}
+
+/* ---------- ordering & numbers ---------- */
+function sortRows(list) {
+  return list.slice().sort((a, b) => {
+    const da = a.date || "~", db = b.date || "~";
+    if (da !== db) return da < db ? -1 : 1;
+    return (a.odo ?? Infinity) - (b.odo ?? Infinity);
+  });
+}
+function allRows() { return showExamples ? EXAMPLES : rows; }
+function viewRows() {
+  const list = sortRows(allRows()).filter(r => showDups || !r.dupOf);
+  return view === "all" ? list : list.filter(r => r.kind === view);
+}
+/* "직전 대비": odometer change since the previous record of the same kind */
+function diffs() {
+  const out = new Map(), prev = {};
+  for (const r of sortRows(allRows())) {
+    const k = r.kind || "none";
+    if (r.odo == null || r.dupOf) { out.set(r.id, null); continue; }
+    out.set(r.id, prev[k] == null ? null : r.odo - prev[k]);
+    prev[k] = r.odo;
+  }
+  return out;
+}
+
+/* ---------- photos + car-log export in one list ----------
+ * A photo and a car-log row of the same kind that are the same event become one line:
+ * a fill-up within 5 km of odometer and 2 days, a drive on the same day within 1 km.
+ * The other car-log rows (주유·정비·기타·주행) join the list as read-only lines.
+ */
+const CAR_KIND = { fuel: "주유", trip: "주행", repair: "정비", other: "기타" };
+function joinActive() { return joinCar && carlog.rows.length > 0 && !showExamples; }
+function shiftDay(day, n) {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+function matchCar(r, day, byDay, used) {
+  const near = r.kind === "fuel" ? [0, -1, 1, -2, 2] : r.kind === "trip" ? [0] : [];
+  const tol = r.kind === "fuel" ? 5 : 1;
+  let best = null, gap = Infinity;
+  for (const n of near) {
+    for (const m of byDay.get(n ? shiftDay(day, n) : day) || []) {
+      if (m.kind !== r.kind || used.has(m.id) || m.odo == null) continue;
+      const g = Math.abs(m.odo - r.odo);
+      if (g <= tol && g + Math.abs(n) / 10 < gap) { best = m; gap = g + Math.abs(n) / 10; }
+    }
+  }
+  return best;
+}
+function joinedItems() {
+  const byDay = new Map();
+  for (const m of carlog.rows) { let a = byDay.get(m.day); if (!a) byDay.set(m.day, a = []); a.push(m); }
+  const used = new Set(), items = [];
+  for (const r of sortRows(rows).filter(r => showDups || !r.dupOf)) {
+    const day = r.date ? r.date.slice(0, 10) : "";
+    const m = !r.dupOf && r.odo != null && day ? matchCar(r, day, byDay, used) : null;
+    if (m) used.add(m.id);
+    const same = !m && !!day && (byDay.get(day) || []).some(x => x.kind === r.kind);
+    items.push({ id: r.id, day, odo: r.odo, kind: r.kind, t: r.date || "", r, m, same });
+  }
+  for (const m of carlog.rows) if (!used.has(m.id)) items.push({ id: m.id, day: m.day, odo: m.odo, kind: m.kind, t: "", r: null, m, same: false });
+  items.sort((a, b) => {
+    const da = a.day || "~", db = b.day || "~";
+    if (da !== db) return da < db ? -1 : 1;
+    const g = (a.odo ?? Infinity) - (b.odo ?? Infinity);
+    if (g) return g;
+    if (a.t !== b.t) return a.t < b.t ? -1 : 1;
+    return (a.r ? 1 : 0) - (b.r ? 1 : 0);
+  });
+  // 직전 대비 over the joined list: a drive or fill-up against the previous one of its kind, whichever source it came from
+  const diff = new Map(), prev = {};
+  for (const x of items) {
+    if ((x.kind !== "trip" && x.kind !== "fuel") || x.odo == null || (x.r && x.r.dupOf)) { diff.set(x.id, null); continue; }
+    diff.set(x.id, prev[x.kind] == null ? null : x.odo - prev[x.kind]);
+    prev[x.kind] = x.odo;
+  }
+  const shown = view === "all" ? items : items.filter(x => x.kind === view);
+  return { items, shown, diff };
+}
+const fmtUpTo2 = n => n.toLocaleString("ko-KR", { maximumFractionDigits: 2 });
+function carNote(m) {
+  const bits = [];
+  if (m.kind === "fuel") bits.push(m.type || "주유");
+  if (m.item) bits.push(m.item);
+  if (m.amount != null) bits.push(`${fmtNum(m.amount, 0)}원`);
+  if (m.kind === "fuel" && m.liters != null) bits.push(`${fmtUpTo2(m.liters)} L`);
+  if (m.place) bits.push(m.place);
+  return bits.join(" · ");
+}
+function carMemo(m) { return (m.memo || "").replace(/\s*\r?\n\s*/g, " · ").trim(); }
+function joinInfoHtml(x) {
+  if (x.r.dupOf) return "";
+  if (x.m) {
+    const n = [carNote(x.m), carMemo(x.m)].filter(Boolean).join(" · ");
+    return `<span class="joininfo">${chip({ k: "car", t: "마카롱에 같은 기록" })}${n ? `<span class="note">${esc(n)}</span>` : ""}</span>`;
+  }
+  if (!x.r.kind) return "";
+  return x.same
+    ? `<span class="joininfo">${chip({ k: "outline", t: "마카롱에 그날 기록 있음" })}</span>`
+    : `<span class="joininfo">${chip({ k: "miss", t: "마카롱에 그날 기록 없음" })}</span>`;
+}
+function carRowHtml(m, d) {
+  const kcls = m.kind === "fuel" ? "fuel" : m.kind === "trip" ? "trip" : "etc";
+  const note = [carNote(m), carMemo(m)].filter(Boolean).join(" · ");
+  const moving = m.kind === "fuel" || m.kind === "trip";
+  return `<tr class="rec is-car" data-car="${esc(m.id)}">
+    <td class="c-thumb"><span class="carmark">마카롱</span></td>
+    <td class="c-date" data-label="날짜"><span class="d1">${esc(fmtDay(m.day + " 00:00:00"))}</span></td>
+    <td class="c-kind" data-label="종류"><span class="kindtag ${kcls}">${CAR_KIND[m.kind] || esc(m.type)}</span></td>
+    <td class="c-dist num" data-label="${m.kind === "fuel" ? "구간거리" : "거리"}">${m.seg != null ? `${fmtNum(m.seg, 0)}<span class="u">km</span>` : `<span class="nil">—</span>`}</td>
+    <td class="c-odo num" data-label="총 주행거리">${m.odo != null ? `<span class="odo-t">${m.odo}</span><span class="u">km</span>` : `<span class="nil">—</span>`}</td>
+    <td class="c-fuel num" data-label="연비">${m.eff != null ? `${fmtNum(m.eff, 1)}<span class="u">km/L</span>` : `<span class="nil">—</span>`}</td>
+    <td class="c-time num" data-label="주행시간"><span class="nil">—</span></td>
+    <td class="c-diff num" data-label="직전 대비" id="d-${esc(m.id)}">${moving ? diffHtml(d) : ""}</td>
+    <td class="c-stat" data-label="출처">${chip({ k: "car", t: "마카롱 기록" })}${note ? `<span class="note">${esc(note)}</span>` : ""}</td>
+    <td class="c-act"></td>
+  </tr>`;
+}
+function joinedSummaryHtml(list) {
+  const items = list.filter(x => !(x.r && x.r.dupOf));
+  const days = items.map(x => x.day).filter(Boolean).sort();
+  let period = "—";
+  if (days.length) {
+    const f = s => `${s.slice(2, 4)}.${s.slice(5, 7)}.${s.slice(8, 10)}`;
+    const a = f(days[0]), b = f(days[days.length - 1]);
+    period = a === b ? a : `${a} – ${b}`;
+  }
+  const nCar = items.filter(x => x.m).length, nPhoto = items.filter(x => x.r).length, nBoth = items.filter(x => x.r && x.m).length;
+  const label = view === "trip" ? "주행 기록" : view === "fuel" ? "주유 기록" : "기록";
+  const first = stat(label, fmtNum(items.length, 0), `건 · 마카롱 ${fmtNum(nCar, 0)} · 사진 ${fmtNum(nPhoto, 0)} · 같은 기록 ${fmtNum(nBoth, 0)}`);
+  let third;
+  if (view === "fuel") {
+    const spent = items.reduce((a, x) => a + (x.m && x.m.amount ? x.m.amount : 0), 0);
+    third = stat("주유비 합계", spent ? fmtNum(spent, 0) : "—", spent ? "원 · 마카롱 기록 기준" : "");
+  } else {
+    const miss = items.filter(x => x.r && !x.m && !x.same && x.r.kind && x.r.odo != null).length;
+    third = stat("마카롱에 그날 기록이 없는 사진", fmtNum(miss, 0), "장");
+  }
+  const odos = items.map(x => x.odo).filter(v => v != null);
+  return first + stat("기간", esc(period)) + third +
+    stat("마지막 총 주행거리", odos.length ? fmtNum(Math.max(...odos), 0) : "—", "km");
+}
+async function loadCarlog(key) {
+  carlogKey = key;
+  try {
+    const d = await api("/api/carlog");
+    const ok = d && Array.isArray(d.rows);
+    carlog = {
+      file: ok ? d.file || null : null, mtime: ok ? d.mtime ?? null : null,
+      rows: ok ? d.rows.filter(m => m && typeof m.id === "string" && /^\d{4}-\d{2}-\d{2}$/.test(m.day || "") && CAR_KIND[m.kind]) : [],
+    };
+  } catch (_) { /* keep what was shown; the next ping with another file tries again */ }
+  scheduleRender();
+}
+
+/* ---------- same-value photos ----------
+ * Photos of one cluster state (same kind, total distance and trip / since-fill-up distance) count once:
+ * the clearest photo stays, the others get dupOf = the kept row's id and drop out of the list, totals
+ * and exports. They stay in the records, so importing the same folder again does not bring them back.
+ * "Clearest" = what Claude reported while reading (fields found, confidence, no note about blur or glare),
+ * then the sharpness of the photo itself, then the earlier shot.
+ */
+let showDups = false;
+function dupKey(r) {
+  if (r.example || r.odo == null || r.dist == null || (r.kind !== "trip" && r.kind !== "fuel")) return null;
+  if (r.status === "reading" || r.status === "queued" || r.status === "inspecting") return null;
+  return `${r.kind}|${r.odo}|${r.dist.toFixed(1)}`;
+}
+const CONF_RANK = { high: 2, medium: 1, low: 0 };
+function readQuality(r) {
+  const missing = ["dist", "odo", "fuel", "time", "range"].filter(f => r[f] == null).length;
+  return [-missing, CONF_RANK[r.conf] ?? 0, r.status === "done" || r.status === "edited" ? 1 : 0, r.note ? 0 : 1];
+}
+/* Sharpness: variance of the Laplacian on a grayscale copy; crisp edges score high, blur and glare low */
+async function sharpness(src, side) {
+  try {
+    const blob = typeof src === "string" ? await (await fetch(src)).blob() : src;
+    const bmp = await createImageBitmap(blob);
+    const s = Math.min(1, side / Math.max(bmp.width, bmp.height));
+    const w = Math.max(3, Math.round(bmp.width * s)), h = Math.max(3, Math.round(bmp.height * s));
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const g = c.getContext("2d", { willReadFrequently: true });
+    g.drawImage(bmp, 0, 0, w, h);
+    if (bmp.close) bmp.close();
+    const px = g.getImageData(0, 0, w, h).data;
+    const y = new Float32Array(w * h);
+    for (let i = 0, j = 0; i < y.length; i++, j += 4) y[i] = 0.299 * px[j] + 0.587 * px[j + 1] + 0.114 * px[j + 2];
+    let sum = 0, sq = 0, n = 0;
+    for (let yy = 1; yy < h - 1; yy++) {
+      for (let x = 1; x < w - 1; x++) {
+        const i = yy * w + x;
+        const v = 4 * y[i] - y[i - 1] - y[i + 1] - y[i - w] - y[i + w];
+        sum += v; sq += v * v; n++;
+      }
+    }
+    const mean = sum / n;
+    return sq / n - mean * mean;
+  } catch (_) { return null; }
+}
+/* Compare a group on the same kind of image: all previews, all original files, or all thumbnails */
+function sharpSource(group) {
+  if (desk.state === "local" && group.every(r => r.preview)) {
+    return { side: 800, of: r => `/api/preview/${encodeURIComponent(r.preview)}?t=${encodeURIComponent(local.token)}` };
+  }
+  if (group.every(r => converted.has(r.id) || (files.has(r.id) && !isHeic(r)))) return { side: 800, of: r => converted.get(r.id) || files.get(r.id) };
+  if (group.every(r => r.thumb)) return { side: 168, of: r => r.thumb };
+  return null;
+}
+async function pickClearest(group) {
+  const src = sharpSource(group);
+  const sharp = new Map();
+  if (src) for (const r of group) sharp.set(r.id, await sharpness(src.of(r), src.side));
+  return group.slice().sort((a, b) => {
+    const qa = readQuality(a), qb = readQuality(b);
+    for (let i = 0; i < qa.length; i++) if (qa[i] !== qb[i]) return qb[i] - qa[i];
+    const sa = sharp.get(a.id) ?? -1, sb = sharp.get(b.id) ?? -1;
+    if (sa !== sb) return sb - sa;
+    return (a.date || "~") < (b.date || "~") ? -1 : 1;
+  })[0];
+}
+let dedupeBusy = false, dedupeAgain = false, dedupeTimer = 0;
+function scheduleDedupe() {
+  clearTimeout(dedupeTimer);
+  dedupeTimer = setTimeout(dedupe, 400);
+}
+async function dedupe() {
+  if (dedupeBusy) { dedupeAgain = true; return; }
+  dedupeBusy = true;
+  let changed = false, hidden = 0;
+  try {
+    await readerReady;   // know whether previews from the local app can be used
+    const groups = new Map();
+    for (const r of rows) {
+      const k = dupKey(r);
+      if (!k) continue;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(r);
+    }
+    const grouped = new Set();
+    for (const g of groups.values()) if (g.length > 1) g.forEach(r => grouped.add(r));
+    for (const r of rows) {
+      if (!grouped.has(r) && (r.dupOf || r.keep)) { delete r.dupOf; delete r.keep; changed = true; }
+    }
+    for (const g of groups.values()) {
+      if (g.length < 2) continue;
+      const ids = new Set(g.map(r => r.id));
+      const shown = g.filter(r => !r.dupOf || !ids.has(r.dupOf));
+      if (shown.length === 1 && g.every(r => r === shown[0] || r.dupOf === shown[0].id)) continue;
+      const picked = g.find(r => r.keep) || await pickClearest(g);
+      if (!rows.includes(picked)) { dedupeAgain = true; continue; }
+      for (const r of g) {
+        if (r === picked) { if (r.dupOf) { delete r.dupOf; changed = true; } continue; }
+        if (r.dupOf !== picked.id) { if (!r.dupOf) hidden++; r.dupOf = picked.id; changed = true; }
+      }
+    }
+  } finally {
+    dedupeBusy = false;
+  }
+  if (changed) { render(); save(); }
+  if (hidden && !showDups) {
+    toast(`같은 값의 사진 ${hidden}장은 가장 선명한 사진 하나만 남기고 숨겼습니다.`, "숨긴 사진 보기", () => { showDups = true; render(); });
+  }
+  if (dedupeAgain) { dedupeAgain = false; scheduleDedupe(); }
+}
+function keepPhoto(id) {
+  const r = rows.find(x => x.id === id);
+  const k = r && dupKey(r);
+  if (!k) return;
+  for (const x of rows) if (x !== r && dupKey(x) === k) { delete x.keep; x.dupOf = r.id; }
+  delete r.dupOf;
+  r.keep = true;
+  render(); save();
+  toast(`${r.name} 사진을 쓰고, 같은 값의 다른 사진은 숨겼습니다.`);
+}
+
+/* ---------- rendering ---------- */
+const PH = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" stroke="currentColor" stroke-width="1.6"/><circle cx="9" cy="10" r="1.6" fill="currentColor"/><path d="m4 17 5-4.5 3.5 3 3-2.5L20 17" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+const PIN = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21Z" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="9.5" r="2.4" fill="currentColor"/></svg>`;
+
+function chip(def) {
+  return `<span class="chip k-${def.k}${def.pulse ? " pulse" : ""}">${esc(def.t)}</span>`;
+}
+function diffHtml(d) {
+  if (d == null) return `<span class="diff">—</span>`;
+  if (d < 0) return `<span class="diff neg">${fmtNum(d, 0)} · 순서 확인</span>`;
+  return `<span class="diff">+${fmtNum(d, 0)}</span>`;
+}
+function hasLoc(r) { return r.exif && r.exif.lat != null && r.exif.lng != null; }
+let dupCounts = new Map();   // kept row id -> number of hidden same-value photos
+function dateCell(r) {
+  const src = DSRC[r.dateSource || "none"] || DSRC.none;
+  const loc = hasLoc(r) ? `<a class="loc" href="${esc(mapLink(r.exif.lat, r.exif.lng))}" target="_blank" rel="noopener" title="카카오맵에서 촬영 위치 보기">${PIN}위치</a>` : "";
+  const nd = dupCounts.get(r.id);
+  const dup = nd ? `<span class="chip k-outline" title="같은 값을 찍은 다른 사진은 숨겼습니다">같은 값 ${nd}장 숨김</span>` : "";
+  const tags = `<span class="tags">${chip(src)}${loc}${dup}</span>`;
+  if (!r.date) return `<span class="d1">—</span>${tags}`;
+  const d = parseLocal(r.date);
+  const time = r.dateNoTime || !d ? "" : `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `<span class="d1">${esc(fmtDay(r.date))}</span>${time ? `<span class="d2">${time}</span>` : ""}${tags}`;
+}
+function kindCell(r) {
+  const cls = r.kind === "trip" ? "trip" : r.kind === "fuel" ? "fuel" : "none";
+  const dis = r.example ? " disabled" : "";
+  return `<select class="kind ${cls}" id="f-${esc(r.id)}-kind" data-f="kind" aria-label="기록 종류"${dis}>
+    ${r.kind ? "" : `<option value="" selected disabled>종류?</option>`}
+    <option value="trip"${r.kind === "trip" ? " selected" : ""}>구간</option>
+    <option value="fuel"${r.kind === "fuel" ? " selected" : ""}>주유</option>
+  </select>`;
+}
+function inputHtml(r, f, cls, extra) {
+  const ro = r.example ? " readonly tabindex=\"-1\"" : "";
+  let v = "";
+  if (f === "dist" || f === "fuel") v = r[f] == null ? "" : r[f].toFixed(1);
+  else if (f === "odo") v = r.odo == null ? "" : String(r.odo);
+  else if (f === "time") v = r.time || "";
+  return `<input class="f-input${cls}" id="f-${esc(r.id)}-${f}" data-f="${f}" autocomplete="off" value="${esc(v)}"${extra}${ro}>`;
+}
+function canView(r) { return !r.example && !!(r.preview || files.has(r.id) || r.thumb); }
+function thumbHtml(r) {
+  const inner = r.thumb ? `<img src="${esc(r.thumb)}" alt="" width="72" height="54">` : `<span class="ph">${PH}</span>`;
+  return canView(r)
+    ? `<button class="thumbbtn" type="button" data-a="view" aria-label="${esc(r.name)} 크게 보기" title="크게 보기">${inner}</button>`
+    : inner;
+}
+function rowHtml(r, d, joinInfo) {
+  const st = STATUS[r.status] || STATUS.manual;
+  const open = openDetails.has(r.id);
+  const odoN = Math.max(r.odo == null ? 6 : String(r.odo).length, 1);
+  const distLabel = r.kind ? KIND[r.kind].dist : "거리";
+  const keptBy = r.dupOf ? rows.find(x => x.id === r.dupOf) : null;
+  return `<tr class="rec${r.example ? " is-ex" : ""}${r.dupOf ? " is-dup" : ""}" data-id="${esc(r.id)}">
+    <td class="c-thumb">${thumbHtml(r)}</td>
+    <td class="c-date" data-label="촬영일">${dateCell(r)}</td>
+    <td class="c-kind" data-label="종류">${kindCell(r)}</td>
+    <td class="c-dist num" data-label="${esc(distLabel)}">${inputHtml(r, "dist", "", ` inputmode="decimal" aria-label="${esc(distLabel)} (km)"`)}<span class="u">km</span></td>
+    <td class="c-odo num" data-label="총 주행거리">${inputHtml(r, "odo", " odo", ` inputmode="numeric" maxlength="7" style="--n:${odoN}" aria-label="총 주행거리 (km)"`)}<span class="u">km</span></td>
+    <td class="c-fuel num" data-label="연비">${inputHtml(r, "fuel", "", ' inputmode="decimal" aria-label="연비 (km/L)"')}<span class="u">km/L</span></td>
+    <td class="c-time num" data-label="주행시간">${inputHtml(r, "time", "", ' inputmode="numeric" placeholder="00:00" aria-label="주행시간"')}</td>
+    <td class="c-diff num" data-label="직전 대비" id="d-${esc(r.id)}">${r.dupOf ? `<span class="diff same">같은 값</span>` : diffHtml(d)}</td>
+    <td class="c-stat" data-label="상태">${r.dupOf
+      ? `${chip({ k: "muted", t: "숨김" })}<span class="note">${keptBy ? `더 선명한 사진: ${esc(keptBy.name)}` : "같은 값의 더 선명한 사진이 있습니다"}</span>`
+      : `${chip(st)}${r.note ? `<span class="note">${esc(r.note)}</span>` : ""}`}${joinInfo || ""}</td>
+    <td class="c-act">
+      ${r.dupOf ? `<button class="act keep" type="button" data-a="keep">이 사진 쓰기</button>` : ""}<button class="act" type="button" data-a="props" aria-expanded="${open}">속성</button>${r.example ? "" : `<button class="act" type="button" data-a="del">삭제</button>`}
+    </td>
+  </tr>${open ? detailsHtml(r) : ""}`;
+}
+function detailsHtml(r) {
+  const ex = r.exif;
+  let device = "—";
+  if (ex && (ex.make || ex.model)) {
+    device = ex.model && ex.make && ex.model.toLowerCase().startsWith(ex.make.toLowerCase()) ? ex.model : [ex.make, ex.model].filter(Boolean).join(" ");
+    if (ex.software) device += ` (${ex.software})`;
+  }
+  const w = (ex && ex.width) || r.w, h = (ex && ex.height) || r.h;
+  const exifDate = ex && (ex.dateOriginal || ex.dateDigitized);
+  const dateVal = r.date ? r.date.replace(" ", "T") : "";
+  const canRead = !r.example && files.has(r.id) && reader.state === "ready" && r.status !== "reading" && r.status !== "queued";
+  const loc = hasLoc(r)
+    ? `${ex.lat.toFixed(5)}, ${ex.lng.toFixed(5)}${ex.alt != null ? ` · 해발 ${fmtNum(ex.alt, 0)} m` : ""}<br><a href="${esc(mapLink(ex.lat, ex.lng))}" target="_blank" rel="noopener">카카오맵에서 보기</a>`
+    : (ex ? "사진에 위치 정보 없음" : "—");
+  const item = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
+  return `<tr class="details" data-id="${esc(r.id)}"><td colspan="10"><dl class="props">
+    ${item("파일명", esc(r.name) + (r.from ? ` <span class="u">(${esc(r.from)} 안)</span>` : ""))}
+    ${item("형식 · 크기", `${esc(r.type || "알 수 없음")} · ${fmtSize(r.size)}`)}
+    ${item("파일 수정 시각", r.lastModified ? esc(fmtFull(fmtLocal(new Date(r.lastModified)))) : "—")}
+    ${item("촬영 일시 (EXIF)", exifDate ? esc(fmtFull(exifDate)) + (ex.offset ? ` <span class="u">UTC${esc(ex.offset)}</span>` : "") : (ex ? "EXIF에 촬영일 없음" : "EXIF 정보 없음"))}
+    ${item("촬영 위치", loc)}
+    ${item("촬영 기기", esc(device))}
+    ${item("해상도", w && h ? `${w} × ${h}` : "—")}
+    ${item("계기판 화면", esc(r.screen || "—"))}
+    ${item("주행가능거리", r.range == null ? "—" : `${fmtNum(r.range, 0)} km`)}
+    ${item("판독 확신도", r.conf ? CONF[r.conf] : "—")}
+    ${r.example ? "" : `<div><dt><label for="f-${esc(r.id)}-date">촬영일 고치기</label></dt><dd><input type="datetime-local" step="1" id="f-${esc(r.id)}-date" data-f="date" value="${esc(dateVal)}"></dd></div>`}
+    ${canRead ? `<div class="acts"><button class="btn" type="button" data-a="reread">숫자 다시 읽기</button></div>` : ""}
+    ${fuelFields(r)}
+  </dl></td></tr>`;
+}
+/* Fuel-up details that the photo cannot show; they go to the '주유(충전)' sheet */
+function fuelLiters(r) {
+  if (r.liters != null) return r.liters;
+  return r.cost > 0 && r.price > 0 ? r.cost / r.price : null;
+}
+function fuelFields(r) {
+  if (r.example || r.kind !== "fuel") return "";
+  const id = esc(r.id);
+  const liters = fuelLiters(r);
+  // 구간거리 as the car-log app computes it: odometer gap to the previous fill-up record
+  const seg = diffs().get(r.id);
+  const eff = liters > 0 && seg > 0 ? seg / liters : null;
+  const auto = r.liters == null && liters ? `자동 ${liters.toFixed(2)}` : "";
+  const inp = (f, label, unit, mode, val, ph) =>
+    `<div><dt><label for="f-${id}-${f}">${label}</label></dt><dd><input class="fin" id="f-${id}-${f}" data-f="${f}" inputmode="${mode}" autocomplete="off" value="${esc(val ?? "")}"${ph ? ` placeholder="${esc(ph)}"` : ""}>${unit ? `<span class="u">${unit}</span>` : ""}</dd></div>`;
+  return `<div class="fuelhead">주유 정보 <span class="u">엑셀의 주유(충전) 시트에 들어갑니다. 비워 두면 빈 칸으로 저장됩니다.</span></div>
+    <div><dt><label for="f-${id}-fillType">구분</label></dt><dd><select class="fin" id="f-${id}-fillType" data-f="fillType"><option${r.fillType !== "부분주유" ? " selected" : ""}>가득주유</option><option${r.fillType === "부분주유" ? " selected" : ""}>부분주유</option></select></dd></div>
+    ${inp("cost", "금액", "원", "numeric", r.cost)}
+    ${inp("price", "단가", "원/L", "numeric", r.price)}
+    ${inp("liters", "주유량", "L", "decimal", r.liters, auto)}
+    ${inp("gauge", "연료게이지", "%", "numeric", r.gauge, r.fillType === "부분주유" ? "" : "100")}
+    ${inp("place", "장소명", "", "text", r.place)}
+    <div><dt>구간거리</dt><dd>${seg > 0 ? `${fmtNum(seg, 0)} km <span class="u">직전 주유와의 누적주행거리 차이</span>`
+      : seg === 0 ? `<span class="u">같은 누적주행거리의 주유 사진이 이미 있습니다. 엑셀에는 한 번만 들어갑니다.</span>`
+      : `<span class="u">직전 주유 기록이 없어 비워 둡니다</span>`}${seg > 0 && r.dist != null && Math.abs(seg - r.dist) > 3
+      ? `<br><span class="u" style="color:var(--warn)">계기판 누적 ${fmtNum(r.dist, 1)} km와 다릅니다. ${seg < r.dist ? "사이에 주유하지 않은 누적 정보 사진이 있으면 그 사진의 종류를 '구간'으로 바꿔 주세요." : "직전 주유 사진이 빠졌을 수 있습니다."}</span>` : ""}</dd></div>
+    <div><dt>구간연비</dt><dd>${eff ? `${eff.toFixed(2)} km/L <span class="u">구간거리 ÷ 주유량</span>` : `<span class="u">${seg > 0 ? "주유량(또는 금액과 단가)을 넣으면 계산됩니다" : "구간거리가 있어야 계산됩니다"}</span>`}</dd></div>`;
+}
+function stat(label, value, small) {
+  return `<div><dt>${label}</dt><dd>${value}${small ? `<small>${small}</small>` : ""}</dd></div>`;
+}
+function summaryHtml(list) {
+  const dated = list.filter(r => r.date).map(r => r.date).sort();
+  let period = "—";
+  if (dated.length) {
+    const f = s => { const d = parseLocal(s); return `${d.getFullYear() % 100}.${pad(d.getMonth() + 1)}.${pad(d.getDate())}`; };
+    const a = f(dated[0]), b = f(dated[dated.length - 1]);
+    period = a === b ? a : `${a} – ${b}`;
+  }
+  const undated = list.length - dated.length;
+  const periodStat = stat("기간", esc(period), undated && list.length ? `날짜 없음 ${undated}건` : "");
+  const odos = list.filter(r => r.odo != null).map(r => r.odo);
+  const lastOdo = odos.length ? fmtNum(Math.max(...odos), 0) : "—";
+  const span = odos.length >= 2 ? Math.max(...odos) - Math.min(...odos) : null;
+  const odoStat = stat("마지막 총 주행거리", lastOdo, `km${span != null ? ` · 기간 중 +${fmtNum(span, 0)} km` : ""}`);
+  if (view === "trip") {
+    const withDist = list.filter(r => r.dist != null);
+    const mins = list.reduce((a, r) => a + minutesOf(r.time), 0);
+    return stat("구간 기록", list.length, "건") + periodStat +
+      stat("구간 주행거리 합계", withDist.length ? fmtNum(withDist.reduce((a, r) => a + r.dist, 0), 1) : "—", "km") +
+      stat("주행시간 합계", mins ? `${Math.floor(mins / 60)}:${pad(mins % 60)}` : "—", mins ? "시간" : "");
+  }
+  if (view === "fuel") {
+    const both = list.filter(r => r.dist != null && r.fuel > 0);
+    const km = both.reduce((a, r) => a + r.dist, 0), liters = both.reduce((a, r) => a + r.dist / r.fuel, 0);
+    return stat("주유 기록", list.length, "건") + periodStat +
+      stat("평균 연비", liters ? fmtNum(km / liters, 1) : "—", liters ? "km/L · 누적 거리 기준" : "") + odoStat;
+  }
+  const trips = list.filter(r => r.kind === "trip"), fuels = list.filter(r => r.kind === "fuel");
+  const tripDist = trips.filter(r => r.dist != null);
+  return stat("사진", list.length, `장 · 구간 ${trips.length} · 주유 ${fuels.length}`) + periodStat +
+    stat("구간 주행거리 합계", tripDist.length ? fmtNum(tripDist.reduce((a, r) => a + r.dist, 0), 1) : "—", "km") + odoStat;
+}
+
+function render() {
+  // keep focus and caret across re-renders
+  const ae = document.activeElement;
+  const keep = ae && ae.id && ae.id.startsWith("f-") && ae.tagName === "INPUT" ? { id: ae.id, value: ae.value, s: ae.selectionStart, e: ae.selectionEnd } : null;
+
+  const J = joinActive() ? joinedItems() : null;
+  const all = J ? J.items.filter(x => !(x.r && x.r.dupOf)) : allRows().filter(r => !r.dupOf);
+  dupCounts = new Map();
+  for (const r of rows) if (r.dupOf) dupCounts.set(r.dupOf, (dupCounts.get(r.dupOf) || 0) + 1);
+  if (J) {
+    $("#rows").innerHTML = J.shown.length
+      ? J.shown.map(x => x.r ? rowHtml(x.r, J.diff.get(x.id), joinInfoHtml(x)) : carRowHtml(x.m, J.diff.get(x.id))).join("")
+      : `<tr><td class="empty" colspan="10">기록이 없습니다.</td></tr>`;
+    $("#summary").innerHTML = joinedSummaryHtml(J.shown);
+  } else {
+    const list = viewRows();
+    const d = diffs();
+    $("#rows").innerHTML = list.length
+      ? list.map(r => rowHtml(r, d.get(r.id))).join("")
+      : `<tr><td class="empty" colspan="10">${all.length ? `${view === "fuel" ? "주유" : "구간"} 기록이 아직 없습니다.` : "아직 기록이 없습니다. 위에서 계기판 사진을 올려 주세요."}</td></tr>`;
+    $("#summary").innerHTML = summaryHtml(list.filter(r => !r.dupOf));
+  }
+  const nDup = showExamples ? 0 : rows.filter(r => r.dupOf).length;
+  if (!nDup) showDups = false;
+  const db = $("#dups");
+  db.hidden = !nDup;
+  db.setAttribute("aria-pressed", String(showDups));
+  db.textContent = showDups ? "숨긴 사진 감추기" : `같은 값 사진 ${nDup}장 숨김`;
+  const jc = $("#joincar");
+  jc.hidden = !carlog.rows.length || showExamples;
+  jc.setAttribute("aria-pressed", String(joinCar));
+  jc.textContent = `마카롱 기록 함께 보기 ${fmtNum(carlog.rows.length, 0)}건`;
+  jc.title = `${carlog.file || "마카롱 내보내기"}의 주유·정비·기타·주행 기록을 사진 기록과 한 표에 보여 줍니다. 같은 기록은 한 줄로 합칩니다. 엑셀·CSV 저장과 표 복사는 사진 기록만 담습니다.`;
+  $("#n-all").textContent = all.length || "";
+  $("#n-trip").textContent = all.filter(r => r.kind === "trip").length || "";
+  $("#n-fuel").textContent = all.filter(r => r.kind === "fuel").length || "";
+  document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === view)));
+  $("#th-dist").textContent = view === "all" ? "거리" : KIND[view].dist;
+  $("#th-date").textContent = J ? "날짜" : "촬영일";
+  $("#exbanner").hidden = !showExamples;
+  const hasReal = rows.length > 0 && !showExamples;
+  $("#csv").disabled = !hasReal;
+  $("#copy").disabled = !hasReal;
+  $("#clear").disabled = !hasReal;
+  $("#csv").hidden = downloads === null && desk.state !== "ready" && canUse();
+  $("#xlsx").hidden = desk.state !== "local";
+  $("#xlsx").disabled = !hasReal;
+  renderProgress();
+
+  if (keep) {
+    const el = document.getElementById(keep.id);
+    if (el) {
+      el.value = keep.value;
+      el.focus({ preventScroll: true });
+      try { if (keep.s != null) el.setSelectionRange(keep.s, keep.e); } catch (_) {}
+    }
+  }
+}
+function renderLight() {
+  // after a keystroke: refresh only the summary and the "직전 대비" column
+  if (joinActive()) {
+    const J = joinedItems();
+    for (const x of J.shown) {
+      if (x.r && x.r.dupOf) continue;
+      const cell = document.getElementById("d-" + x.id);
+      if (cell && (x.kind === "trip" || x.kind === "fuel")) cell.innerHTML = diffHtml(J.diff.get(x.id));
+    }
+    $("#summary").innerHTML = joinedSummaryHtml(J.shown);
+    return;
+  }
+  const d = diffs();
+  for (const r of viewRows()) {
+    const cell = document.getElementById("d-" + r.id);
+    if (cell) cell.innerHTML = diffHtml(d.get(r.id));
+  }
+  $("#summary").innerHTML = summaryHtml(viewRows().filter(r => !r.dupOf));
+}
+function renderProgress() {
+  const reading = rows.filter(r => r.status === "reading").length;
+  const waiting = rows.filter(r => r.status === "queued").length;
+  const busy = reading + waiting > 0;
+  const insp = inspTotal > 0;
+  const p = $("#progress");
+  p.hidden = !busy && !insp;
+  p.innerHTML = (insp ? `<span class="chip k-muted pulse">사진 정보 읽는 중 ${inspDone}/${inspTotal}</span>` : "") +
+    (busy ? `<span class="chip k-accent pulse">숫자 읽는 중 ${reading}장</span>${waiting ? `<span>대기 ${waiting}장</span>` : ""}` : "");
+  $("#stop").hidden = !busy;
+  const rest = reader.state === "ready" && !busy ? restRows() : [];
+  const rb = $("#readrest");
+  rb.hidden = !rest.length;
+  rb.textContent = `남은 ${rest.length}장 숫자 읽기`;
+}
+function restRows() {
+  return rows.filter(r => files.has(r.id) && (r.status === "manual" || r.status === "stopped" || r.status === "failed"));
+}
+function renderReader() {
+  if (desk.state === "local") {
+    $("#reader").innerHTML = {
+      ready: `<b>숫자는 Claude API가 읽습니다.</b> 사진을 ${LOCAL_BATCH}장씩 묶어 내 API 키로 보내고, 비용은 그 키의 Anthropic 계정에 청구됩니다. 잘못 읽은 숫자는 표에서 눌러 고칠 수 있습니다.`,
+      nokey: `<b>수동 입력 모드입니다.</b> API 키가 없어 숫자 자동 판독은 꺼져 있습니다. 찍은 날짜와 위치는 그대로 읽고, 거리는 표에 직접 입력합니다. 자동 판독을 쓰려면 프로젝트 맨 위의 <code>.env</code> 파일에 <code>ANTHROPIC_API_KEY=키</code>를 적으세요. 30초 안에 켜지고, 기다리던 사진부터 이어서 읽습니다.`,
+      badkey: `<b>API 키를 확인해 주세요.</b> Claude API가 지금 키를 받지 않아 숫자 자동 판독을 멈췄습니다. 찍은 날짜와 위치는 그대로 읽고, 거리는 표에 직접 입력할 수 있습니다. <code>.env</code>의 <code>ANTHROPIC_API_KEY</code>를 고치면 곧 다시 켜지고, 실패한 사진부터 다시 읽습니다.`,
+      nosdk: `<b>수동 입력 모드입니다.</b> anthropic 패키지가 없어 숫자 자동 판독은 꺼져 있습니다. 찍은 날짜와 위치는 그대로 읽고, 거리는 표에 직접 입력합니다. 자동 판독을 쓰려면 <code>python -m pip install -r requirements.txt</code>를 실행한 뒤 다시 여세요.`,
+      loading: "로컬 앱에 연결하는 중입니다.",
+    }[reader.state] || "";
+    return;
+  }
+  const inApp = desk.state === "ready" || desk.state === "prompt" || desk.state === "denied" || desk.state === "blocked";
+  const msg = {
+    loading: "사진 판독 기능을 준비하는 중입니다.",
+    ready: "<b>숫자는 Claude가 사진을 보고 읽습니다.</b> 처음 읽을 때 허용할지 한 번 묻고, 읽을 때마다 내 Claude 사용량이 조금 쓰입니다. 잘못 읽은 숫자는 표에서 눌러 고칠 수 있습니다.",
+    off: !canUse()
+      ? `<b>서버 없이 연 파일이라 숫자 자동 판독은 꺼져 있습니다.</b> 찍은 날짜와 위치는 그대로 읽고, 거리는 표에 직접 입력합니다. 숫자 자동 판독, HEIC 변환, 파일 저장은 <code>run.bat</code>으로 열면 쓸 수 있습니다.`
+      : inApp
+      ?"<b>이 창에서는 숫자 자동 판독을 쓸 수 없습니다.</b> Claude 앱에 로그인돼 있는지 확인해 주세요. 찍은 날짜와 위치는 그대로 읽고, 거리는 표에 직접 입력할 수 있습니다."
+      : "<b>이 화면에서는 숫자 자동 판독을 쓸 수 없습니다.</b> 찍은 날짜와 위치는 그대로 읽고, 거리는 표에 직접 입력할 수 있습니다. claude.ai나 Claude 앱에서 열면 자동 판독이 켜집니다.",
+    declined: "<b>Claude 사용을 허용하지 않아 숫자 자동 판독이 꺼졌습니다.</b> 거리는 표에 직접 입력해 주세요. 창을 새로 열면 다시 물어봅니다.",
+  }[reader.state];
+  $("#reader").innerHTML = msg;
+}
+function renderAppbar() {
+  const bar = $("#appbar");
+  const s = desk.state;
+  if (s === "none") { bar.hidden = true; bar.innerHTML = ""; return; }
+  bar.hidden = false;
+  let html = "";
+  if (s === "install") {
+    html = `<div class="row"><p><b>PC 앱으로 설치할 수 있습니다.</b> 설치하면 독립된 창과 아이콘으로 열리고, 다운로드 폴더의 사진과 zip을 바로 가져오며, HEIC 사진도 자동으로 변환해 읽고, 기록을 PC 파일로 저장합니다.</p><button class="btn primary" type="button" id="install">PC 앱으로 설치</button></div>`;
+  } else if (s === "installed") {
+    html = `<div class="row"><p><b>이 PC에 앱이 설치되어 있습니다.</b> 설치된 "계기판 사진 기록" 앱 창에서 열면 폴더에서 사진을 가져오고, 기록을 PC 파일로 저장할 수 있습니다.</p></div>`;
+  } else if (s === "prompt") {
+    html = `<div class="row"><p><b>PC 폴더 사용을 허용해 주세요.</b> 허용하면 다운로드 폴더 같은 곳에서 사진과 zip을 바로 가져오고, HEIC를 JPG로 변환하고, 기록을 <code>${esc(DATA_DIR)}</code>에 저장합니다.</p><button class="btn primary" type="button" id="grant">PC 폴더 사용 허용</button></div>`;
+  } else if (s === "denied") {
+    html = `<div class="row"><p><b>PC 폴더 사용이 꺼져 있습니다.</b> 사진은 위에서 직접 올릴 수 있습니다. 폴더 기능을 쓰려면 권한 설정에서 켜 주세요.</p><button class="btn" type="button" id="manage">권한 설정 열기</button></div>`;
+  } else if (s === "blocked") {
+    html = `<div class="row"><p><b>PC 폴더 기능을 아직 쓸 수 없습니다.</b> Claude 앱에 로그인돼 있는지 확인한 뒤 다시 확인을 눌러 주세요. 사진은 위에서 직접 올릴 수 있습니다.</p><button class="btn" type="button" id="recheck">다시 확인</button></div>`;
+  } else if (s === "local") {
+    const c = local.reader || {};
+    const saved = desk.error ? `<span class="saved" style="color:var(--bad)">${esc(desk.error)}</span>`
+      : desk.savedAt ? `<span class="saved">${pad(desk.savedAt.getHours())}:${pad(desk.savedAt.getMinutes())} 자동 저장됨</span>` : "";
+    const status = !c.sdk ? `<span class="chip k-warn">수동 입력 모드 · anthropic 패키지 없음</span>`
+      : !c.key ? `<span class="chip k-warn">수동 입력 모드 · API 키 없음</span>`
+      : c.keyBad ? `<span class="chip k-bad">API 키 확인 필요</span>`
+      : `<span class="chip k-ok">API 키 설정됨</span>`;
+    const opt = (v, t) => `<option value="${v}"${local.model === v ? " selected" : ""}>${t}</option>`;
+    html = (local.lost ? `<div class="row"><p><b>로컬 앱과 연결이 끊겼습니다.</b> run.bat을 다시 실행해 주세요. 새 창이 열리면 이 창은 닫아도 됩니다.</p></div>` : "") +
+      `<div class="row"><span class="lbl">숫자 판독</span>${status}<label class="lbl" for="model" style="min-width:auto">모델</label><select class="btn" id="model">${opt("sonnet", "정확하게 (Sonnet)")}${opt("haiku", "빠르게 (Haiku)")}${opt("opus", "가장 꼼꼼하게 (Opus)")}</select></div>
+      <div class="row"><span class="lbl">기록 저장 위치</span><code>${esc(local.dataDir || "data")}</code><button class="btn" type="button" id="openlocal">폴더 열기</button>${saved}</div>`;
+  } else if (s === "ready") {
+    const saved = desk.error ? `<span class="saved" style="color:var(--bad)">${esc(desk.error)}</span>`
+      : desk.savedAt ? `<span class="saved">${pad(desk.savedAt.getHours())}:${pad(desk.savedAt.getMinutes())} 자동 저장됨</span>` : "";
+    html = `<div class="row"><label class="lbl" for="importdir">가져올 폴더</label><input class="path" id="importdir" value="${esc(desk.importDir)}" spellcheck="false" autocomplete="off"><button class="btn primary" type="button" id="scan">새 사진 찾기</button></div>
+      <div class="row"><span class="lbl">기록 저장 위치</span><code>${esc(DATA_DIR)}</code><button class="btn" type="button" id="opendir">폴더 열기</button>${saved}</div>`;
+    if (desk.scan) {
+      const sc = desk.scan;
+      const n = sc.items.filter(i => i.checked).length;
+      html += `<div class="scan">${sc.items.length
+        ? `<div class="row"><p><b>${esc(sc.dir)}</b>에서 아직 가져오지 않은 사진·zip ${sc.total}개를 찾았습니다${sc.total > sc.items.length ? ` (최근 ${sc.items.length}개만 표시)` : ""}. 가져올 파일을 고르세요.</p><button class="btn" type="button" id="scanall">${sc.items.every(i => i.checked) ? "모두 해제" : "모두 선택"}</button></div>
+          <ul>${sc.items.map((it, i) => `<li><label><input type="checkbox" data-scan="${i}"${it.checked ? " checked" : ""}><span class="fname">${esc(it.name)}${it.zip ? `<span class="zip">ZIP</span>` : ""}</span><span class="fmeta">${esc(fmtFull(fmtLocal(new Date(it.mtime))).slice(0, -3))} · ${fmtSize(it.size)}</span></label></li>`).join("")}</ul>
+          <div class="row"><button class="btn primary" type="button" id="doimport"${n ? "" : " disabled"}>선택한 ${n}개 가져오기</button><button class="btn" type="button" id="scanclose">닫기</button></div>`
+        : `<div class="row"><p><b>${esc(sc.dir)}</b>에 새로 가져올 사진이나 zip이 없습니다.</p><button class="btn" type="button" id="scanclose">닫기</button></div>`}</div>`;
+    }
+  }
+  const focusedId = document.activeElement && bar.contains(document.activeElement) ? document.activeElement.id : null;
+  const dirVal = $("#importdir") ? $("#importdir").value : null;
+  bar.innerHTML = html;
+  if (dirVal != null && $("#importdir")) $("#importdir").value = dirVal;
+  if (focusedId && document.getElementById(focusedId)) document.getElementById(focusedId).focus({ preventScroll: true });
+}
+
+/* ---------- toast ---------- */
+let toastTimer = 0;
+function toast(msg, actionLabel, action) {
+  const t = $("#toast"), b = $("#toastbtn");
+  $("#toastmsg").textContent = msg;
+  b.hidden = !actionLabel;
+  b.textContent = actionLabel || "";
+  b.onclick = action ? () => { t.hidden = true; action(); } : null;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, actionLabel ? 7000 : 4500);
+}
+
+/* ---------- Claude reader ---------- */
+const canUse = () => !!(window.claude && window.claude.use);
+function applyPing(p) {
+  local.dataDir = p.dataDir || local.dataDir;
+  local.template = p.template || null;
+  const ck = `${p.template || ""}|${p.templateMtime ?? ""}`;
+  if (p.template && ck !== carlogKey) loadCarlog(ck);
+  else if (!p.template && carlog.rows.length) { carlog = { file: null, mtime: null, rows: [] }; carlogKey = ck; }
+  local.reader = p.reader || { sdk: false, key: false };
+  local.lost = false;
+  reader.state = !local.reader.sdk ? "nosdk" : !local.reader.key ? "nokey" : local.reader.keyBad ? "badkey" : "ready";
+}
+async function localPing() {
+  let p = null;
+  try { p = await api("/api/ping"); } catch (_) { p = null; }
+  if (!p || !p.ok) {
+    if (!local.lost) { local.lost = true; renderAppbar(); }
+    return;
+  }
+  const before = reader.state;
+  applyPing(p);
+  if (before !== reader.state) {
+    renderReader(); renderAppbar(); render();
+    if ((before === "nokey" || before === "nosdk" || before === "badkey") && reader.state === "ready") {
+      local.fastPoll = 0;
+      const rest = restRows();
+      const what = before === "badkey" ? "API 키가 바뀌었습니다" : "API 키를 찾았습니다";
+      if (rest.length) { rest.forEach(r => enqueue(r.id)); render(); toast(`${what}. 사진 ${rest.length}장의 숫자를 읽기 시작합니다.`); }
+      else toast(`${what}. 숫자 자동 판독을 다시 켰습니다.`);
+    }
+  } else if (local.lost === false) {
+    renderAppbar();
+  }
+}
+const readerReady = (async () => {
+  try {
+    if (!canUse()) {
+      const meta = document.querySelector('meta[name="odolog-token"]');
+      if (meta && meta.content && /^https?:$/.test(location.protocol)) {
+        local.token = meta.content;
+        const p = await api("/api/ping");
+        if (p && p.ok) {
+          desk.state = "local";
+          applyPing(p);
+          try { mergeLoaded(await api("/api/records")); } catch (_) {}
+          setInterval(localPing, 30000);
+          setInterval(() => { if (local.fastPoll > 0) { local.fastPoll--; localPing(); } }, 3000);
+          return;
+        }
+      }
+    }
+    const s = canUse() ? await window.claude.use("sample") : null;
+    if (!s) { reader.state = "off"; return; }
+    const lim = await s.limits().catch(() => null);
+    if (!lim || !lim.images) { reader.state = "off"; return; }
+    reader.sample = s;
+    reader.limits = lim;
+    reader.state = "ready";
+  } catch (_) {
+    reader.state = "off";
+  } finally {
+    renderReader();
+    renderAppbar();
+    render();
+    scheduleDedupe();
+  }
+})();
+(async () => {
+  try { downloads = canUse() ? await window.claude.use("downloads") : null; } catch (_) { downloads = null; }
+  render();
+})();
+
+function tolerantJson(text) {
+  try { return JSON.parse(text); } catch (_) {}
+  const a = text.indexOf("{"), b = text.lastIndexOf("}");
+  if (a >= 0 && b > a) { try { return JSON.parse(text.slice(a, b + 1)); } catch (_) {} }
+  throw { code: "invalid_json" };
+}
+async function askJson(opts) {
+  const s = reader.sample;
+  if (typeof s.json === "function") return s.json(PROMPT, opts);
+  const { text } = await s(PROMPT, opts);
+  return tolerantJson(text);
+}
+
+function pump() {
+  if (desk.state === "local") {
+    while (active < LOCAL_PARALLEL && queue.length) {
+      const ids = queue.splice(0, LOCAL_BATCH);
+      active++;
+      readBatch(ids).finally(() => { active--; pump(); renderProgress(); });
+    }
+    return;
+  }
+  while (active < MAX_ACTIVE && queue.length) {
+    const id = queue.shift();
+    active++;
+    readRow(id).finally(() => { active--; pump(); renderProgress(); });
+  }
+}
+let pumpQueued = false;
+function enqueue(id, fresh) {
+  const r = rows.find(x => x.id === id);
+  if (!r) return;
+  r.status = "queued";
+  r.fresh = !!fresh;
+  queue.push(id);
+  // start on the next tick, so photos added together are read in batches
+  if (!pumpQueued) { pumpQueued = true; setTimeout(() => { pumpQueued = false; pump(); }, 0); }
+}
+function stopAll(status, note) {
+  const waiting = queue.splice(0);
+  for (const id of waiting) {
+    const r = rows.find(x => x.id === id);
+    if (r) { r.status = status; r.note = note || ""; }
+  }
+  for (const c of ctrls.values()) c.abort();
+  for (const c of localCtrls) c.abort();
+  if (desk.state === "local" && localCtrls.size) post("/api/cancel").catch(() => {});
+}
+
+/* Local app: read up to LOCAL_BATCH photos in one Claude API call */
+async function readBatch(ids) {
+  const list = ids.map(id => rows.find(r => r.id === id)).filter(Boolean);
+  for (const row of list) {
+    if (!files.has(row.id)) { row.status = "stopped"; continue; }
+    if (reader.state !== "ready") { row.status = "manual"; continue; }
+    row.status = "reading"; row.note = "";
+  }
+  scheduleRender();
+  const photos = [], used = [];
+  for (const row of list) {
+    if (row.status !== "reading") continue;
+    if (row.preview) { photos.push({ name: row.name, preview: row.preview }); used.push(row); continue; }
+    const data = await shrinkForReading(row, files.get(row.id));
+    if (!data) { row.status = "unsupported"; row.note = heicNote(); continue; }
+    photos.push({ name: row.name, data });
+    used.push(row);
+  }
+  if (!used.length) { scheduleRender(); save(); return; }
+  const ctl = new AbortController();
+  localCtrls.add(ctl);
+  try {
+    const res = await post("/api/read", { model: local.model, photos }, ctl.signal);
+    if (res.error) throw { code: res.error, message: res.message };
+    const arr = Array.isArray(res.results) ? res.results : [];
+    used.forEach((row, i) => {
+      if (!rows.includes(row)) return;
+      const r = arr.find(x => x && Number(x.index) === i + 1) || arr[i];
+      if (!r) { row.status = "failed"; row.note = "이 사진의 결과가 오지 않았습니다. 다시 읽어 주세요"; return; }
+      try { apply(row, r); } catch (_) { row.status = "failed"; row.note = "숫자를 읽지 못했습니다. 다시 읽거나 직접 입력해 주세요"; }
+    });
+  } catch (e) {
+    const code = e && (e.code || e.name);
+    if (code === "AbortError" || code === "cancelled") {
+      used.forEach(r => { r.status = "stopped"; r.note = "판독을 중지했습니다"; });
+    } else if (code === "no_key" || code === "no_sdk") {
+      reader.state = code === "no_key" ? "nokey" : "nosdk";
+      if (local.reader) local.reader[code === "no_key" ? "key" : "sdk"] = false;
+      used.forEach(r => { r.status = "manual"; r.note = ""; });
+      stopAll("manual");
+      renderReader(); renderAppbar();
+    } else if (code === "bad_key") {
+      used.forEach(r => { r.status = "failed"; r.note = "API 키를 확인한 뒤 다시 읽어 주세요"; });
+      stopAll("stopped", "API 키 문제로 멈췄습니다");
+      if (reader.state === "ready") {
+        reader.state = "badkey";
+        if (local.reader) local.reader.keyBad = true;
+        local.fastPoll = 100;   // notice a fixed .env within a few seconds
+        renderReader(); renderAppbar();
+      }
+      toast("API 키가 맞지 않거나 권한이 없어 판독을 멈췄습니다. .env의 키를 고치면 곧 다시 읽습니다.");
+    } else if (code === "busy") {
+      used.forEach(r => { r.status = "failed"; r.note = "Claude API가 잠시 응답하지 못했습니다. 잠시 후 다시 읽어 주세요"; });
+    } else if (code === "usage_limit") {
+      used.forEach(r => { r.status = "failed"; r.note = "Claude API 요청 한도에 걸렸습니다. 잠시 뒤 다시 읽어 주세요"; });
+      stopAll("stopped", "요청 한도 때문에 멈췄습니다. 잠시 뒤 다시 읽어 주세요");
+      toast("Claude API 요청 한도에 걸려 판독을 멈췄습니다. 잠시 뒤 '남은 사진 숫자 읽기'를 눌러 주세요.");
+    } else {
+      used.forEach(r => { r.status = "failed"; r.note = "판독에 실패했습니다. 다시 읽어 주세요"; });
+      if (e && e.message) toast(String(e.message).slice(0, 180));
+    }
+  } finally {
+    localCtrls.delete(ctl);
+    scheduleRender(); save();
+  }
+}
+
+function apply(row, r) {
+  if (!r || typeof r !== "object" || Array.isArray(r)) throw { code: "invalid_json" };
+  const note = typeof r.note === "string" ? r.note.trim().slice(0, 80) : "";
+  if (r.is_cluster === false) {
+    row.status = "notcluster";
+    row.note = note || "계기판 사진이 아닌 것 같습니다";
+    return;
+  }
+  row.screen = typeof r.screen === "string" ? r.screen.trim().slice(0, 20) : null;
+  row.kind = kindFromScreen(row.screen);
+  row.dist = toNum(r.distance_km ?? r.trip_km);
+  row.odo = toInt(r.odometer_km);
+  row.fuel = toNum(r.fuel_economy_kmpl);
+  row.time = toTime(r.drive_time);
+  row.range = toInt(r.range_km);
+  row.conf = CONF[r.confidence] ? r.confidence : null;
+  row.note = note;
+  row.status = row.odo == null || row.dist == null || row.conf === "low" || !row.kind ? "check" : "done";
+  if (!row.kind && !row.note) row.note = "화면 종류를 골라 주세요 (구간/주유)";
+  if (row.odo == null && row.dist == null && !row.note) row.note = "거리 숫자가 화면에 보이지 않습니다";
+}
+
+function heicNote() {
+  if (desk.state === "ready" || desk.state === "local") return "Windows에서 HEIC를 열지 못했습니다. Microsoft Store의 'HEIF 이미지 확장'을 설치하거나 JPG로 올려 주세요";
+  if (desk.state === "install" || desk.state === "installed") return "HEIC는 PC 앱에서 열면 자동으로 변환해 읽습니다. 지금은 거리를 직접 입력하거나 JPG로 올려 주세요";
+  return "이 화면에서 열 수 없는 사진 형식입니다. JPG로 올리거나 거리를 직접 입력해 주세요";
+}
+
+async function readRow(id) {
+  const row = rows.find(r => r.id === id);
+  if (!row) return;
+  const file = files.get(id);
+  if (!file) { row.status = "stopped"; render(); return; }
+  if (reader.state !== "ready") { row.status = "manual"; render(); return; }
+  row.status = "reading";
+  row.note = "";
+  render();
+  const img = await prepareImage(row, file);
+  if (!rows.includes(row)) return;
+  if (!img) {
+    row.status = "unsupported";
+    row.note = heicNote();
+    render(); save();
+    return;
+  }
+  const ctl = new AbortController();
+  ctrls.set(id, ctl);
+  try {
+    const opts = { images: [img], modelTier: "default", signal: ctl.signal };
+    if (row.fresh) opts.cache = false;
+    const result = await askJson(opts);
+    if (rows.includes(row)) apply(row, result);
+  } catch (e) {
+    const code = e && e.code;
+    if (code === "cancelled") {
+      row.status = "stopped"; row.note = "판독을 중지했습니다";
+    } else if (code === "not_granted") {
+      reader.state = "declined";
+      row.status = "manual"; row.note = "";
+      stopAll("manual");
+      renderReader();
+    } else if (["sampling_disabled", "not_declared", "capability_disabled", "capability_removed", "images_unavailable"].includes(code)) {
+      reader.state = "off";
+      row.status = "manual"; row.note = "";
+      stopAll("manual");
+      renderReader();
+    } else if (code === "rate_limited") {
+      row.status = "failed";
+      row.note = e.reason === "usage_limit" ? "Claude 사용 한도에 닿았습니다. 나중에 다시 읽어 주세요" : "한꺼번에 요청이 많았습니다. 잠시 뒤 다시 읽어 주세요";
+      stopAll("stopped", "판독을 멈췄습니다. 잠시 뒤 다시 읽어 주세요");
+    } else if (code === "session_expired") {
+      row.status = "failed"; row.note = "로그인이 만료됐습니다. 다시 로그인한 뒤 읽어 주세요";
+      stopAll("stopped", "로그인 후 다시 읽어 주세요");
+    } else if (code === "image_rejected") {
+      row.status = "failed"; row.note = "이 사진은 보낼 수 없습니다. 다른 파일로 올려 주세요";
+    } else if (code === "refused" || code === "empty_completion" || code === "invalid_json") {
+      row.status = "failed"; row.note = "숫자를 읽지 못했습니다. 속성에서 다시 읽거나 직접 입력해 주세요";
+    } else {
+      row.status = "failed"; row.note = "연결이 끊겨 멈췄습니다. 속성에서 다시 읽어 주세요";
+    }
+  } finally {
+    ctrls.delete(id);
+    delete row.fresh;
+    render(); save();
+  }
+}
+
+/* ---------- adding photos ---------- */
+async function inspect(row, file) {
+  const isJpeg = /jpe?g/i.test(row.type) || /\.jpe?g$/i.test(row.name);
+  let ex = null;
+  try {
+    const buf = await (isJpeg ? file.slice(0, 1024 * 1024) : file).arrayBuffer();
+    ex = readExif(new Uint8Array(buf));
+  } catch (_) { ex = null; }
+  row.exif = ex;
+  const fromName = dateFromName(row.name);
+  if (ex && (ex.dateOriginal || ex.dateDigitized)) { row.date = ex.dateOriginal || ex.dateDigitized; row.dateSource = "exif"; }
+  else if (fromName) { row.date = fromName.date; row.dateNoTime = fromName.noTime; row.dateSource = "name"; }
+  else if (ex && ex.dateTime) { row.date = ex.dateTime; row.dateSource = "exif-mod"; }
+  else if (row.lastModified) { row.date = fmtLocal(new Date(row.lastModified)); row.dateSource = "file"; }
+  else { row.date = null; row.dateSource = "none"; }
+
+  let bmp = await decode(file);
+  if (!bmp && isHeic(row) && (desk.state === "ready" || desk.state === "local")) {
+    try {
+      const jpg = desk.state === "local" ? await localHeic(file) : await convertHeic(file);
+      converted.set(row.id, jpg);
+      bmp = await decode(jpg);
+    } catch (_) { bmp = null; }
+  }
+  if (bmp) {
+    row.thumb = thumbFrom(bmp);
+    row.w = (ex && ex.width) || bmp.width;
+    row.h = (ex && ex.height) || bmp.height;
+    await uploadPreview(row, bmp);
+    if (bmp.close) bmp.close();
+  }
+}
+
+/* items: File objects (zips are opened) or {file, key, from} */
+async function addFiles(list, extraSources) {
+  const items = [];
+  let zipFail = 0, other = 0;
+  for (const f of Array.from(list || [])) {
+    if (f && f.file) { items.push(f); continue; }
+    if (isZipName(f.name) || f.type === "application/zip" || f.type === "application/x-zip-compressed") {
+      try {
+        const inner = await unzipPhotos(f, f.name);
+        items.push(...inner);
+        importedSources.add(`${f.name}|${f.size}|${f.lastModified}`);
+      } catch (_) { zipFail++; }
+      continue;
+    }
+    if ((f.type || "").startsWith("image/") || IMG_RE.test(f.name)) {
+      items.push({ file: f, key: `${f.name}|${f.size}`, from: null });
+    } else if (!f.name.startsWith(".")) {
+      other++;
+    }
+  }
+  for (const k of extraSources || []) importedSources.add(k);
+  if (!items.length) {
+    toast(zipFail ? "zip 파일을 풀지 못했습니다. 압축을 풀어서 사진을 올려 주세요." : "사진을 찾지 못했습니다. JPG, PNG, HEIC 사진이나 사진이 든 zip을 올려 주세요.");
+    save();
+    return;
+  }
+  if (showExamples) { showExamples = false; openDetails.clear(); }
+  let skipped = 0;
+  const added = [], reattached = [];
+  const byKey = new Map(rows.map(r => [baseKey(r.key), r]));
+  for (const it of items) {
+    const bk = baseKey(it.key);
+    const old = byKey.get(bk);
+    if (old) {
+      // a photo already in the log: give it its file again (after a restart) so it can be read
+      if (!files.has(old.id)) { files.set(old.id, it.file); reattached.push(old); }
+      else skipped++;
+      continue;
+    }
+    const f = it.file;
+    const row = {
+      id: uid(), key: it.key, name: f.name, from: it.from || null, size: f.size, type: f.type || guessType(f.name),
+      lastModified: f.lastModified || null, date: null, dateSource: "none", exif: null, kind: null, screen: null,
+      dist: null, odo: null, fuel: null, time: null, range: null, conf: null, note: "", status: "inspecting", thumb: null, w: null, h: null,
+      ...ROW_DEFAULTS,
+    };
+    rows.push(row);
+    byKey.set(bk, row);
+    files.set(row.id, f);
+    added.push(row);
+  }
+  const again = reattached.filter(r => r.status === "stopped" || r.status === "failed" || r.status === "manual" || r.status === "inspecting");
+  const notes = [];
+  if (added.length) notes.push(`사진 ${added.length}장을 가져왔습니다.`);
+  if (again.length) notes.push(`아직 안 읽은 사진 ${again.length}장을 이어서 읽습니다.`);
+  if (reattached.length - again.length > 0) notes.push(`이미 읽은 사진 ${reattached.length - again.length}장은 그대로 둡니다.`);
+  if (skipped) notes.push(`이미 있는 사진 ${skipped}장은 건너뛰었습니다.`);
+  const missingPrev = desk.state === "local" ? reattached.filter(r => !r.preview).length : 0;
+  if (missingPrev) notes.push(`크게 볼 미리보기 ${missingPrev}장을 만듭니다.`);
+  if (other) notes.push(`사진이 아닌 파일 ${other}개(동영상 등)는 뺐습니다.`);
+  if (zipFail) notes.push(`zip ${zipFail}개는 풀지 못했습니다.`);
+  toast(notes.join(" "));
+  render();
+  await readerReady;
+  // photos picked again after a restart: make the large previews they are missing
+  const needPreview = desk.state === "local" ? reattached.filter(r => !r.preview) : [];
+  if (needPreview.length) {
+    inspTotal += needPreview.length;
+    renderProgress();
+    await pool(needPreview, 4, async r => {
+      await ensurePreview(r);
+      inspDone++;
+      if (inspDone % 6 === 0) { renderProgress(); scheduleRender(); }
+    });
+    if (!added.length && inspDone >= inspTotal) { inspDone = 0; inspTotal = 0; }
+    save();
+  }
+  if (reader.state === "ready") again.forEach(r => enqueue(r.id, true));
+  if (!added.length) { render(); save(); return; }
+  inspTotal += added.length;
+  renderProgress();
+  await pool(added, 4, async r => {
+    await inspect(r, files.get(r.id));
+    inspDone++;
+    if (inspDone % 6 === 0) { renderProgress(); scheduleRender(); }
+  });
+  if (inspDone >= inspTotal) { inspDone = 0; inspTotal = 0; }
+  for (const r of added) {
+    if (!rows.includes(r)) continue;
+    if (reader.state === "ready") enqueue(r.id);
+    else {
+      r.status = "manual";
+      if (isHeic(r) && !r.thumb) r.note = "이 브라우저는 HEIC 미리보기를 만들 수 없습니다. 날짜와 위치는 읽었습니다";
+    }
+  }
+  render(); save();
+}
+
+/* ---------- installed app (desktop) ---------- */
+function drawIcon() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 256;
+  const g = c.getContext("2d");
+  g.fillStyle = "#f7f4ee";
+  g.beginPath(); g.roundRect(8, 8, 240, 240, 56); g.fill();
+  g.strokeStyle = "#1c1b19"; g.lineCap = "round";
+  g.lineWidth = 18; g.beginPath(); g.arc(128, 160, 82, Math.PI * 1.05, Math.PI * 1.95); g.stroke();
+  g.lineWidth = 9;
+  for (const a of [1.2, 1.4, 1.6, 1.8]) {
+    const t = Math.PI * a;
+    g.beginPath(); g.moveTo(128 + Math.cos(t) * 56, 160 + Math.sin(t) * 56); g.lineTo(128 + Math.cos(t) * 66, 160 + Math.sin(t) * 66); g.stroke();
+  }
+  g.strokeStyle = "#b5652a"; g.lineWidth = 14;
+  g.beginPath(); g.moveTo(128, 160); g.lineTo(128 + Math.cos(Math.PI * 1.72) * 70, 160 + Math.sin(Math.PI * 1.72) * 70); g.stroke();
+  g.fillStyle = "#1c1b19"; g.beginPath(); g.arc(128, 160, 15, 0, Math.PI * 2); g.fill();
+  g.fillStyle = "#1c1b19";
+  g.beginPath(); g.roundRect(70, 196, 116, 30, 7); g.fill();
+  g.fillStyle = "#f7f4ee"; g.font = "700 22px Consolas, monospace"; g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillText("000km", 128, 212);
+  return c.toDataURL("image/png");
+}
+async function deskReady() {
+  desk.state = "ready";
+  const fs = desk.api.fs;
+  try {
+    await fs.mkdir(DATA_DIR, { recursive: true });
+    const path = `${DATA_DIR}/records.json`;
+    if (await fs.exists(path)) {
+      const d = JSON.parse(await fs.readFile(path, "utf8"));
+      if (Array.isArray(d.rows)) {
+        const ids = new Set(d.rows.map(r => r.id));
+        rows = d.rows.filter(r => r && typeof r.id === "string").map(migrate).concat(rows.filter(r => !ids.has(r.id)));
+      }
+      if (Array.isArray(d.importedSources)) d.importedSources.forEach(k => importedSources.add(k));
+      if (rows.length) showExamples = false;
+      desk.savedAt = d.savedAt ? new Date(d.savedAt) : null;
+    } else if (rows.length) {
+      save();
+    }
+  } catch (e) {
+    desk.error = "기록 파일을 읽지 못했습니다: " + String(e && e.message || e);
+  }
+  renderAppbar(); renderReader(); render();
+}
+async function deskCheck() {
+  let ps = "unavailable";
+  try { ps = await desk.api.permissions.state("full-access"); } catch (_) {}
+  if (ps === "granted") return deskReady();
+  desk.state = ps === "denied" ? "denied" : ps === "prompt" ? "prompt" : "blocked";
+  renderAppbar(); renderReader();
+}
+(async () => {
+  let d = null;
+  try { d = canUse() ? await window.claude.use("desktop") : null; } catch (_) { d = null; }
+  desk.api = d;
+  if (!d) { if (desk.state === "none") renderAppbar(); return; }
+  if (!d.fs) {
+    let st = "unavailable";
+    try { st = await d.install.state(); } catch (_) {}
+    desk.state = st === "available" ? "install" : st === "installed" ? "installed" : "none";
+    renderAppbar();
+    return;
+  }
+  try { d.app.dock.setIcon(drawIcon()).catch(() => {}); } catch (_) {}
+  await deskCheck();
+})();
+
+async function scanFolder() {
+  const input = $("#importdir");
+  const dir = (input && input.value.trim()) || "~/Downloads";
+  desk.importDir = dir; saveSettings();
+  const fs = desk.api.fs;
+  let entries;
+  try { entries = await fs.readdir(dir); }
+  catch (e) { toast(`폴더를 열 수 없습니다: ${dir}`); return; }
+  const items = [];
+  for (const e of entries) {
+    if (!e.isFile || !(IMG_RE.test(e.name) || isZipName(e.name))) continue;
+    const path = dir.replace(/[\\/]+$/, "") + "/" + e.name;
+    try {
+      const st = await fs.stat(path);
+      const key = `${e.name}|${st.size}|${Math.floor(st.mtimeMs)}`;
+      if (importedSources.has(key) || rows.some(r => r.key === key)) continue;
+      items.push({ path, name: e.name, size: st.size, mtime: st.mtimeMs, key, zip: isZipName(e.name), checked: true });
+    } catch (_) {}
+  }
+  items.sort((a, b) => b.mtime - a.mtime);
+  desk.scan = { dir, items: items.slice(0, 200), total: items.length };
+  renderAppbar();
+}
+async function importSelected() {
+  const fs = desk.api.fs;
+  const sel = desk.scan.items.filter(i => i.checked);
+  const btn = $("#doimport");
+  if (btn) { btn.disabled = true; btn.textContent = "가져오는 중…"; }
+  const out = [], sources = [], failed = [];
+  for (const it of sel) {
+    try {
+      const bytes = await fs.readFile(it.path);
+      const lm = Math.floor(it.mtime);
+      if (it.zip) {
+        out.push(...await unzipPhotos(new Blob([bytes]), it.name));
+      } else {
+        out.push({ file: new File([bytes], it.name, { type: guessType(it.name), lastModified: lm }), key: it.key, from: null });
+      }
+      sources.push(it.key);
+    } catch (e) {
+      failed.push(it.name + (String(e && e.message).startsWith("EFBIG") ? " (파일이 너무 큼)" : ""));
+    }
+  }
+  desk.scan = null;
+  renderAppbar();
+  if (failed.length) toast(`가져오지 못한 파일: ${failed.slice(0, 3).join(", ")}${failed.length > 3 ? ` 외 ${failed.length - 3}개` : ""}`);
+  await addFiles(out, sources);
+}
+
+/* ---------- export ---------- */
+const COLS = ["종류", "촬영일시", "날짜 출처", "계기판 화면", "거리(km)", "총 주행거리(km)", "직전 대비(km)", "연비(km/L)", "주행시간", "주행가능거리(km)", "위도", "경도", "주유 구분", "금액(원)", "단가(원/L)", "주유량(L)", "장소명", "파일명", "차량", "에너지 종류", "단위"];
+function tableData() {
+  const list = viewRows().filter(r => !r.example && !r.dupOf);
+  const d = diffs();
+  return list.map(r => [
+    r.kind ? KIND[r.kind].t : "",
+    r.date ? (r.dateNoTime ? r.date.slice(0, 10) : r.date) : "",
+    (DSRC[r.dateSource] || DSRC.none).t,
+    r.screen || "",
+    r.dist == null ? "" : r.dist.toFixed(1),
+    r.odo == null ? "" : String(r.odo),
+    d.get(r.id) == null ? "" : String(d.get(r.id)),
+    r.fuel == null ? "" : r.fuel.toFixed(1),
+    r.time || "",
+    r.range == null ? "" : String(r.range),
+    hasLoc(r) ? r.exif.lat.toFixed(6) : "",
+    hasLoc(r) ? r.exif.lng.toFixed(6) : "",
+    r.kind === "fuel" ? (r.fillType || "가득주유") : "",
+    r.kind === "fuel" && r.cost != null ? String(r.cost) : "",
+    r.kind === "fuel" && r.price != null ? String(r.price) : "",
+    r.kind === "fuel" && fuelLiters(r) != null ? String(+fuelLiters(r).toFixed(2)) : "",
+    r.kind === "fuel" ? (r.place || "") : "",
+    r.from ? `${r.from}/${r.name}` : r.name,
+    r.vehicle_id || ROW_DEFAULTS.vehicle_id,
+    r.energy_type || ROW_DEFAULTS.energy_type,
+    r.unit || ROW_DEFAULTS.unit,
+  ]);
+}
+function stamp() { const n = new Date(); return `${n.getFullYear()}${pad(n.getMonth() + 1)}${pad(n.getDate())}`; }
+function csvName() { return `${view === "trip" ? "구간주행기록" : view === "fuel" ? "주유기록" : "계기판기록"}_${stamp()}.csv`; }
+
+$("#csv").addEventListener("click", async () => {
+  const q = v => /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+  const csv = "﻿" + [COLS, ...tableData()].map(r => r.map(q).join(",")).join("\r\n");
+  if (desk.state === "ready") {
+    const path = `${DATA_DIR}/${csvName()}`;
+    try {
+      await desk.api.fs.mkdir(DATA_DIR, { recursive: true });
+      await desk.api.fs.writeFile(path, csv, "utf8");
+      toast(`${csvName()} 파일로 저장했습니다.`, "폴더에서 보기", () => desk.api.shell.showItemInFolder(path).catch(() => {}));
+    } catch (e) { toast("CSV를 저장하지 못했습니다: " + String(e && e.message || e)); }
+    return;
+  }
+  if (desk.state === "local") {
+    const r = await post("/api/csv", { name: csvName(), text: csv }).catch(e => ({ error: String(e) }));
+    if (r.error) toast("CSV를 저장하지 못했습니다: " + (r.message || r.error));
+    else toast(`data 폴더에 ${csvName()} 파일로 저장했습니다.`, "폴더에서 보기", () => post("/api/open", { path: r.path }).catch(() => {}));
+    return;
+  }
+  if (!canUse()) {
+    // opened straight from disk: an ordinary browser download works here
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    a.download = csvName();
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast(`${csvName()} 파일을 내려받았습니다.`);
+    return;
+  }
+  if (!downloads) { toast("이 화면에서는 파일 저장을 쓸 수 없습니다. 표 복사를 써 주세요."); return; }
+  try {
+    await downloads.save({ filename: csvName(), data: csv });
+  } catch (e) {
+    const c = e && e.code;
+    if (c === "declined") return;
+    if (c === "rate_limited") toast("저장 창이 이미 열려 있습니다. 잠시 뒤 다시 눌러 주세요.");
+    else if (c === "host_unavailable") toast("이 앱에서는 파일을 저장할 수 없습니다. 브라우저나 컴퓨터에서 열어 저장해 주세요.");
+    else toast("파일을 저장하지 못했습니다. 표 복사를 써 주세요.");
+  }
+});
+$("#xlsx").addEventListener("click", async () => {
+  const b = $("#xlsx");
+  const list = sortRows(rows).filter(r => !r.dupOf && (r.kind === "trip" || r.kind === "fuel"));
+  const payload = list.map(r => ({
+    kind: r.kind, date: r.date, odo: r.odo, dist: r.dist, fuel: r.fuel, time: r.time, range: r.range,
+    name: r.from ? `${r.from}/${r.name}` : r.name,
+    fillType: r.fillType || null, cost: r.cost ?? null, price: r.price ?? null, liters: r.liters ?? null, gauge: r.gauge ?? null, place: r.place || "",
+    vehicle_id: r.vehicle_id || ROW_DEFAULTS.vehicle_id, energy_type: r.energy_type || ROW_DEFAULTS.energy_type, unit: r.unit || ROW_DEFAULTS.unit,
+  }));
+  b.disabled = true; b.textContent = "저장하는 중…";
+  try {
+    const res = await post("/api/xlsx", { rows: payload });
+    if (res.error) { toast("엑셀로 저장하지 못했습니다: " + (res.message || res.error)); return; }
+    const file = String(res.path).split(/[\\/]/).pop();
+    const extra = (res.skipped ? ` 날짜나 총 주행거리가 없는 ${res.skipped}건은 뺐습니다.` : "") +
+      (res.duplicates ? ` 같은 순간을 여러 번 찍은 사진 ${res.duplicates}장은 한 번만 넣었습니다.` : "");
+    const tpl = res.template ? "" : " (서식 파일이 없어 기본 시트 구성으로 만들었습니다)";
+    toast(`${file} 저장: 주유 ${res.fuel}건, 주행 ${res.drive}건.${extra}${tpl}`, "폴더에서 보기", () => post("/api/open", { path: res.path }).catch(() => {}));
+  } catch (e) {
+    toast("엑셀로 저장하지 못했습니다: " + String(e && e.message || e));
+  } finally {
+    b.textContent = "엑셀 저장"; b.disabled = !(rows.length > 0 && !showExamples);
+  }
+});
+$("#copy").addEventListener("click", () => {
+  const tsv = [COLS, ...tableData()].map(r => r.join("\t")).join("\n");
+  const fallback = () => {
+    const box = $("#copybox"), ta = $("#copytext");
+    ta.value = tsv;
+    box.hidden = false;
+    ta.focus(); ta.select();
+  };
+  try {
+    const p = navigator.clipboard && navigator.clipboard.writeText(tsv);
+    if (!p) { fallback(); return; }
+    p.then(() => { $("#copybox").hidden = true; toast("표를 복사했습니다. 엑셀이나 시트에 붙여 넣으세요."); }, fallback);
+  } catch (_) { fallback(); }
+});
+
+/* ---------- events ---------- */
+const drop = $("#drop");
+const fileInput = $("#file");
+fileInput.addEventListener("change", () => { const fl = Array.from(fileInput.files || []); fileInput.value = ""; addFiles(fl); });
+["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "dragend"].forEach(t => drop.addEventListener(t, () => drop.classList.remove("over")));
+drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); addFiles(e.dataTransfer && Array.from(e.dataTransfer.files)); });
+document.addEventListener("paste", e => {
+  const fl = e.clipboardData && e.clipboardData.files;
+  if (fl && fl.length) addFiles(Array.from(fl));
+});
+
+document.querySelector(".seg").addEventListener("click", e => {
+  const b = e.target.closest("button[data-v]");
+  if (!b) return;
+  view = b.dataset.v;
+  saveSettings();
+  render();
+});
+
+const tbody = $("#rows");
+function rowOf(el) {
+  const tr = el.closest("tr[data-id]");
+  return tr ? rows.find(r => r.id === tr.dataset.id) : null;
+}
+tbody.addEventListener("input", e => {
+  const el = e.target;
+  if (!el.matches(".f-input")) return;
+  const r = rowOf(el);
+  if (!r) return;
+  const f = el.dataset.f;
+  if (f === "odo") {
+    const clean = el.value.replace(/\D/g, "");
+    if (clean !== el.value) el.value = clean;
+    el.style.setProperty("--n", Math.max(clean.length || 6, 1));
+    r.odo = clean ? +clean : null;
+  } else if (f === "dist" || f === "fuel") {
+    r[f] = toNum(el.value);
+  }
+  renderLight();
+});
+tbody.addEventListener("change", e => {
+  const el = e.target;
+  const r = rowOf(el);
+  if (!r || r.example) return;
+  const f = el.dataset.f;
+  const before = JSON.stringify([r.dist, r.odo, r.fuel, r.time, r.kind]);
+  if (f === "dist" || f === "fuel") r[f] = toNum(el.value);
+  else if (f === "odo") r.odo = toInt(el.value);
+  else if (f === "time") r.time = el.value.trim() ? (toTime(el.value) || r.time) : null;
+  else if (f === "kind") r.kind = el.value === "fuel" ? "fuel" : "trip";
+  else if (f === "cost" || f === "price" || f === "liters" || f === "gauge") { const n = toNum(el.value); r[f] = n != null && n >= 0 ? n : null; }
+  else if (f === "place") r.place = el.value.trim().slice(0, 80);
+  else if (f === "fillType") r.fillType = el.value === "부분주유" ? "부분주유" : "가득주유";
+  else if (f === "date") {
+    const v = el.value;
+    if (v) { r.date = v.replace("T", " ") + (v.length === 16 ? ":00" : ""); r.dateSource = "manual"; r.dateNoTime = false; }
+    else { r.date = null; r.dateSource = "none"; }
+  }
+  if (JSON.stringify([r.dist, r.odo, r.fuel, r.time, r.kind]) !== before && r.status !== "reading" && r.status !== "queued") {
+    r.status = "edited";
+    r.note = "";
+  }
+  render(); save();
+});
+tbody.addEventListener("click", e => {
+  const b = e.target.closest("button[data-a]");
+  if (!b) return;
+  const tr = b.closest("tr[data-id]");
+  const id = tr && tr.dataset.id;
+  if (!id) return;
+  const a = b.dataset.a;
+  if (a === "props") {
+    if (openDetails.has(id)) openDetails.delete(id); else openDetails.add(id);
+    render();
+  } else if (a === "view") {
+    openViewer(id);
+  } else if (a === "reread") {
+    enqueue(id, true);
+    render();
+  } else if (a === "del") {
+    removeRow(id);
+  } else if (a === "keep") {
+    keepPhoto(id);
+  }
+});
+
+/* ---------- large photo view ---------- */
+let viewList = [], viewIdx = -1, viewUrl = null;
+function viewSrc(r) {
+  if (desk.state === "local" && r.preview) {
+    return { src: `/api/preview/${encodeURIComponent(r.preview)}?t=${encodeURIComponent(local.token)}`, low: false };
+  }
+  const blob = converted.get(r.id) || (files.has(r.id) && !isHeic(r) ? files.get(r.id) : null);
+  if (blob) { viewUrl = URL.createObjectURL(blob); return { src: viewUrl, low: false }; }
+  return r.thumb ? { src: r.thumb, low: true } : { src: null, low: false };
+}
+function showView() {
+  const r = viewList[viewIdx];
+  if (!r) return;
+  if (viewUrl) { URL.revokeObjectURL(viewUrl); viewUrl = null; }
+  const { src, low } = viewSrc(r);
+  const img = $("#viewimg"), note = $("#vnote");
+  img.hidden = !src;
+  if (src) { img.src = src; img.alt = `${r.name} 사진`; }
+  note.hidden = !!src && !low;
+  note.textContent = !src ? "이 사진은 볼 수 있는 이미지가 없습니다."
+    : desk.state === "local" ? "작은 미리보기만 있습니다. 같은 사진을 다시 올리면 크게 볼 수 있습니다."
+    : "작은 미리보기만 있습니다. 크게 보려면 사진을 다시 올리거나 run.bat으로 열어 주세요.";
+  $("#viewcap").textContent = `${r.from ? `${r.from} › ` : ""}${r.name}  ·  ${viewIdx + 1} / ${viewList.length}`;
+  const kv = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
+  $("#vfacts").innerHTML =
+    kv("촬영일", esc(r.date ? fmtFull(r.date, r.dateNoTime).replace(/:\d{2}$/, "") : "—")) +
+    kv("종류", r.kind ? KIND[r.kind].long : "—") +
+    kv(r.kind ? KIND[r.kind].dist : "거리", r.dist != null ? `${r.dist.toFixed(1)} km` : "—") +
+    kv("총 주행거리", r.odo != null ? `${fmtNum(r.odo, 0)} km` : "—") +
+    kv("연비", r.fuel != null ? `${r.fuel.toFixed(1)} km/L` : "—") +
+    kv("주행시간", esc(r.time || "—")) +
+    kv("상태", esc((STATUS[r.status] || STATUS.manual).t));
+  $("#vprev").disabled = viewIdx <= 0;
+  $("#vnext").disabled = viewIdx >= viewList.length - 1;
+}
+function openViewer(id) {
+  viewList = viewRows().filter(canView);
+  viewIdx = viewList.findIndex(r => r.id === id);
+  if (viewIdx < 0) return;
+  $("#viewer").hidden = false;
+  document.body.style.overflow = "hidden";
+  showView();
+  $("#vclose").focus();
+}
+function closeViewer() {
+  if ($("#viewer").hidden) return;
+  $("#viewer").hidden = true;
+  document.body.style.overflow = "";
+  if (viewUrl) { URL.revokeObjectURL(viewUrl); viewUrl = null; }
+  const r = viewList[viewIdx];
+  const btn = r && document.querySelector(`tr[data-id="${CSS.escape(r.id)}"] .thumbbtn`);
+  if (btn) btn.focus({ preventScroll: true });
+}
+function stepView(d) {
+  const n = viewIdx + d;
+  if (n < 0 || n >= viewList.length) return;
+  viewIdx = n;
+  showView();
+}
+$("#vclose").addEventListener("click", closeViewer);
+$("#vprev").addEventListener("click", () => stepView(-1));
+$("#vnext").addEventListener("click", () => stepView(1));
+$("#vstage").addEventListener("click", e => { if (e.target.id === "vstage") closeViewer(); });
+document.addEventListener("keydown", e => {
+  if ($("#viewer").hidden) return;
+  if (e.key === "Escape") { e.preventDefault(); closeViewer(); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); stepView(-1); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); stepView(1); }
+});
+
+function removeRow(id) {
+  const i = rows.findIndex(r => r.id === id);
+  if (i < 0) return;
+  const qi = queue.indexOf(id);
+  if (qi >= 0) queue.splice(qi, 1);
+  const c = ctrls.get(id);
+  const [r] = rows.splice(i, 1);
+  if (c) c.abort();
+  const file = files.get(id), conv = converted.get(id);
+  files.delete(id); converted.delete(id);
+  openDetails.delete(id);
+  render(); save();
+  toast(`${r.name} 기록을 지웠습니다.`, "되돌리기", () => {
+    if (r.status === "reading" || r.status === "queued") { r.status = "stopped"; r.note = "판독을 중지했습니다"; }
+    rows.splice(Math.min(i, rows.length), 0, r);
+    if (file) files.set(r.id, file);
+    if (conv) converted.set(r.id, conv);
+    render(); save();
+  });
+}
+
+$("#appbar").addEventListener("click", async e => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  const d = desk.api;
+  if (b.id === "install") {
+    try {
+      const res = await d.install.request();
+      if (res === "installed") { desk.state = "installed"; renderAppbar(); toast("설치를 시작했습니다. 설치된 앱 창에서 폴더 기능을 쓸 수 있습니다."); }
+      else if (res === "failed") toast("설치하지 못했습니다. 잠시 뒤 다시 눌러 주세요.");
+    } catch (_) { toast("이 화면에서는 설치할 수 없습니다. Claude 데스크톱 앱에서 열어 주세요."); }
+  } else if (b.id === "grant") {
+    try {
+      const st = await d.permissions.request(["full-access"]);
+      if (st["full-access"] === "granted") await deskReady();
+      else { desk.state = st["full-access"] === "denied" ? "denied" : "blocked"; renderAppbar(); }
+    } catch (_) { toast("허용 창을 열지 못했습니다. 창을 앞으로 가져온 뒤 다시 눌러 주세요."); }
+  } else if (b.id === "manage") {
+    try { await d.permissions.manage(); } catch (_) {}
+    await deskCheck();
+  } else if (b.id === "recheck") {
+    await deskCheck();
+  } else if (b.id === "scan") {
+    b.disabled = true; b.textContent = "찾는 중…";
+    await scanFolder();
+  } else if (b.id === "scanall") {
+    const all = desk.scan.items.every(i => i.checked);
+    desk.scan.items.forEach(i => { i.checked = !all; });
+    renderAppbar();
+  } else if (b.id === "scanclose") {
+    desk.scan = null; renderAppbar();
+  } else if (b.id === "doimport") {
+    await importSelected();
+  } else if (b.id === "openlocal") {
+    post("/api/open").catch(() => {});
+  } else if (b.id === "opendir") {
+    try { await d.fs.mkdir(DATA_DIR, { recursive: true }); await d.shell.openPath(DATA_DIR); }
+    catch (err) { toast("폴더를 열지 못했습니다: " + String(err && err.message || err)); }
+  }
+});
+$("#appbar").addEventListener("change", e => {
+  const cb = e.target.closest("input[data-scan]");
+  if (cb && desk.scan) { desk.scan.items[+cb.dataset.scan].checked = cb.checked; renderAppbar(); return; }
+  if (e.target.id === "importdir") { desk.importDir = e.target.value.trim() || "~/Downloads"; saveSettings(); }
+  if (e.target.id === "model") { local.model = e.target.value; saveSettings(); toast(`앞으로 읽는 사진은 ${e.target.selectedOptions[0].textContent} 모델로 읽습니다.`); }
+});
+$("#appbar").addEventListener("keydown", e => {
+  if (e.target.id === "importdir" && e.key === "Enter") { e.preventDefault(); $("#scan") && $("#scan").click(); }
+});
+
+$("#stop").addEventListener("click", () => { stopAll("stopped", "판독을 중지했습니다"); render(); save(); });
+$("#readrest").addEventListener("click", () => { restRows().forEach(r => enqueue(r.id, true)); render(); });
+$("#pickdir").addEventListener("click", e => { e.preventDefault(); $("#dir").click(); });
+$("#dir").addEventListener("change", () => { const fl = Array.from($("#dir").files || []); $("#dir").value = ""; addFiles(fl); });
+$("#dups").addEventListener("click", () => { showDups = !showDups; render(); });
+$("#joincar").addEventListener("click", () => { joinCar = !joinCar; saveSettings(); render(); });
+$("#exclose").addEventListener("click", () => { showExamples = false; openDetails.clear(); render(); save(); });
+
+let clearArmed = 0;
+$("#clear").addEventListener("click", () => {
+  const b = $("#clear");
+  if (!clearArmed) {
+    b.textContent = "한 번 더 누르면 모두 지웁니다";
+    b.classList.add("danger-armed");
+    clearArmed = setTimeout(() => { clearArmed = 0; b.textContent = "모두 지우기"; b.classList.remove("danger-armed"); }, 4000);
+    return;
+  }
+  clearTimeout(clearArmed); clearArmed = 0;
+  b.textContent = "모두 지우기"; b.classList.remove("danger-armed");
+  stopAll("stopped");
+  const n = rows.length;
+  rows = []; files.clear(); converted.clear(); openDetails.clear(); importedSources.clear();
+  render(); save();
+  toast(`기록 ${n}건을 모두 지웠습니다.`);
+});
+
+/* ---------- start ---------- */
+load();
+renderReader();
+render();
+</script>

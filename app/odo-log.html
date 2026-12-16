@@ -641,6 +641,10 @@ let downloads;                     // undefined until known, null when this view
 const desk = { api: null, state: "none", importDir: "~/Downloads", scan: null, savedAt: null, error: null };
 /* Local app mode: the page is served by app/server.py (run.bat) */
 const local = { token: null, model: "sonnet", dataDir: null, reader: null, lost: false, fastPoll: 0 };
+/* Local app mode: what records.json held when this window last read or saved it (issue #11).
+   rev: the file's save number. base: the rows as JSON at that point. saved: ids known to be in the file
+   (null: a browser copy from before this was kept). stale: a window of an earlier run (403), which must not save. */
+const sync = { rev: null, base: null, saved: null, stale: false };
 const LOCAL_BATCH = 5, LOCAL_PARALLEL = 2;
 const localCtrls = new Set();
 let inspDone = 0, inspTotal = 0;
@@ -1084,6 +1088,7 @@ function load() {
       const d = JSON.parse(raw);
       if (Array.isArray(d.rows)) rows = d.rows.filter(r => r && typeof r.id === "string").map(migrate);
       if (Array.isArray(d.importedSources)) importedSources = new Set(d.importedSources);
+      if (Array.isArray(d.savedIds)) sync.saved = new Set(d.savedIds);
       showExamples = !d.dismissedExamples && rows.length === 0;
     }
   } catch (_) { /* storage unavailable: start empty */ }
@@ -1098,13 +1103,22 @@ function load() {
 function saveSettings() {
   try { localStorage.setItem(SKEY, JSON.stringify({ view, importDir: desk.importDir, model: local.model, joinCar })); } catch (_) {}
 }
-/* Records read back from a file (installed app or local app) win over this browser's copy */
+const isRev = v => Number.isInteger(v) && v >= 0;
+/* Records read back from the local app's file win over this browser's copy.
+   A row only in the browser copy is kept if it never reached the file (a save that failed);
+   one that was in the file before and is gone now was deleted in another window, so it stays deleted. */
 function mergeLoaded(d) {
   if (!d || typeof d !== "object") return;
   if (Array.isArray(d.rows)) {
-    const ids = new Set(d.rows.map(r => r && r.id));
-    rows = d.rows.filter(r => r && typeof r.id === "string").map(migrate).concat(rows.filter(r => !ids.has(r.id)));
+    const fileRows = d.rows.filter(r => r && typeof r.id === "string").map(migrate);
+    const ids = new Set(fileRows.map(r => r.id));
+    // no records.json yet (new data folder): every row of the browser copy comes back, as before
+    const known = isRev(d.rev) || fileRows.length ? sync.saved : null;
+    rows = fileRows.concat(rows.filter(r => !ids.has(r.id) && !(known && known.has(r.id))));
+    sync.base = JSON.stringify({ rows: fileRows });
+    sync.saved = ids;
   }
+  sync.rev = isRev(d.rev) ? d.rev : 0;
   if (Array.isArray(d.importedSources)) d.importedSources.forEach(k => importedSources.add(k));
   if (rows.length) showExamples = false;
   desk.savedAt = d.savedAt ? new Date(d.savedAt) : null;
@@ -1113,30 +1127,115 @@ function mergeLoaded(d) {
 function snapshot() {
   return { version: FORMAT_VERSION, rows, importedSources: [...importedSources], dismissedExamples: !showExamples };
 }
+/* This browser's copy. savedIds (browser copy only, never in records.json) says which rows were already in the file. */
+function storeLocal(data) {
+  const extra = sync.saved ? { savedIds: [...sync.saved] } : {};
+  try { localStorage.setItem(KEY, JSON.stringify({ ...data, ...extra })); }
+  catch (_) {
+    try { localStorage.setItem(KEY, JSON.stringify({ ...data, ...extra, rows: data.rows.map(r => ({ ...r, thumb: null })) })); } catch (__) {}
+  }
+}
 let saveTimer = 0;
 function save() {
   scheduleDedupe();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     const data = snapshot();
-    try { localStorage.setItem(KEY, JSON.stringify(data)); }
-    catch (_) {
-      try { localStorage.setItem(KEY, JSON.stringify({ ...data, rows: rows.map(r => ({ ...r, thumb: null })) })); } catch (__) {}
-    }
+    if (!sync.stale) storeLocal(data);   // a window of an earlier run must not overwrite the copy the new window uses
     if (desk.state === "ready") writeRecordsFile(data);
-    else if (desk.state === "local") writeLocalRecords(data);
+    else if (desk.state === "local") writeLocalRecords();
   }, 300);
 }
+const busyRow = r => r.status === "reading" || r.status === "queued" || r.status === "inspecting";
+/* What this window changed since it last read or saved the file: rows added or edited, and ids it deleted */
+function localChanges() {
+  const base = new Map();
+  if (sync.base) {
+    try { for (const r of JSON.parse(sync.base).rows || []) if (r && typeof r.id === "string") base.set(r.id, JSON.stringify(r)); } catch (_) {}
+  }
+  const here = new Set(rows.map(r => r.id));
+  const edited = rows.filter(r => base.get(r.id) !== JSON.stringify(r));
+  return {
+    edited,                                                       // added or edited here
+    changed: edited.concat(rows.filter(r => busyRow(r) && base.get(r.id) === JSON.stringify(r))),   // plus rows still being read, kept as they are
+    deleted: new Set([...base.keys()].filter(id => !here.has(id))),
+  };
+}
+/* Another window saved first (409): read the latest file and put this window's changes back on top of it.
+   Rows this window did not touch take the file's values in place, so rows being read keep their objects. */
+async function mergeLatest() {
+  const d = await api("/api/records");
+  if (!d || d.error || !Array.isArray(d.rows)) throw new Error("최신 기록을 읽지 못했습니다");
+  const { changed, deleted, edited } = localChanges();
+  const mine = new Map(changed.map(r => [r.id, r]));
+  const live = new Map(rows.map(r => [r.id, r]));
+  const latest = d.rows.filter(r => r && typeof r.id === "string").map(migrate);
+  sync.rev = isRev(d.rev) ? d.rev : 0;
+  sync.saved = new Set(latest.map(r => r.id));
+  const merged = [], fileState = [];   // fileState: the latest file, as the objects this window now holds
+  let removed = 0;
+  for (const fr of latest) {
+    if (deleted.has(fr.id)) { removed++; fileState.push(fr); continue; }
+    if (mine.has(fr.id)) { merged.push(mine.get(fr.id)); fileState.push(fr); continue; }
+    const r = live.get(fr.id);
+    if (r) {
+      for (const k of Object.keys(r)) if (!(k in fr)) delete r[k];
+      Object.assign(r, fr);
+      merged.push(r); fileState.push(r);
+    } else { merged.push(fr); fileState.push(fr); }
+  }
+  // compared later with JSON.stringify, so keep each untouched row's own key order
+  sync.base = JSON.stringify({ rows: fileState });
+  changed.forEach(r => { if (!sync.saved.has(r.id)) merged.push(r); });
+  rows = merged;
+  if (Array.isArray(d.importedSources)) d.importedSources.forEach(k => importedSources.add(k));
+  scheduleRender();
+  scheduleDedupe();
+  return edited.length + removed;
+}
 let writeChain = Promise.resolve();
-function writeLocalRecords(data) {
-  const body = JSON.stringify({ ...data, savedAt: new Date().toISOString() });
+function writeLocalRecords() {
+  const STALE = "이 창은 지난 실행에서 열린 창이라 저장할 수 없습니다. 새로 열린 창을 쓰고 이 창은 닫아 주세요";
   writeChain = writeChain.then(async () => {
-    const r = await api("/api/records", { method: "POST", body });
-    if (r.error) throw new Error(r.message || r.error);
-    desk.savedAt = new Date();
-    desk.error = null;
+    if (sync.stale) throw new Error(STALE);
+    let reapplied = 0, merges = 0;
+    for (;;) {
+      const data = snapshot();
+      const body = JSON.stringify({ ...data, rev: isRev(sync.rev) ? sync.rev : 0, savedAt: new Date().toISOString() });
+      const sentIds = new Set(data.rows.map(x => x.id));   // data.rows is the live list: rows added while posting were not sent
+      let r;
+      try { r = await api("/api/records", { method: "POST", body }); }
+      catch (e) {
+        // A server that refuses the token answers before reading a large body, and the browser then reports
+        // only a failed connection; a small request tells that apart from a server that is gone.
+        const p = await api("/api/ping").catch(() => null);
+        if (!p || p.error !== "forbidden") throw e;
+        r = p;
+      }
+      if (!r.error) {
+        sync.rev = r.rev;
+        sync.base = body;
+        sync.saved = sentIds;
+        desk.savedAt = new Date();
+        desk.error = null;
+        if (merges) toast(reapplied
+          ? `다른 창에서 먼저 저장한 기록을 불러와 합쳤습니다. 이 창에서 바꾼 ${reapplied}건을 다시 적용해 저장했습니다.`
+          : "다른 창에서 먼저 저장한 기록을 불러왔습니다.");
+        return;
+      }
+      if (r.error === "conflict" && merges < 3) { merges++; reapplied = Math.max(reapplied, await mergeLatest()); continue; }
+      if (r.error === "forbidden") {
+        sync.stale = true;
+        throw new Error(STALE);
+      }
+      if (r.error === "conflict") throw new Error("다른 창이 잇달아 저장하고 있어 합치지 못했습니다. 다른 창을 닫은 뒤 다시 고쳐 주세요");
+      throw new Error(r.message || r.error);
+    }
   }).catch(e => {
-    desk.error = "기록 파일을 저장하지 못했습니다: " + String(e && e.message || e);
+    if (!sync.stale) storeLocal(snapshot());   // the server could not be reached: keep this window's rows in the browser
+    const { edited, deleted } = localChanges();
+    const n = edited.length + deleted.size;
+    desk.error = `기록 파일을 저장하지 못했습니다${n ? ` (저장 안 된 기록 ${n}건)` : ""}: ` + String(e && e.message || e);
   }).finally(renderAppbar);
 }
 function writeRecordsFile(data) {

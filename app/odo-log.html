@@ -2219,7 +2219,9 @@ function stopAll(status, note) {
     if (r) { r.status = status; r.note = note || ""; }
   }
   for (const c of localCtrls) c.abort();
-  if (desk.state === "local" && localCtrls.size) post("/api/cancel").catch(() => {});
+  // the server closes the calls already sent (#9); resolves to how many it cut
+  if (desk.state === "local" && localCtrls.size) return post("/api/cancel").then(r => (r && r.cancelled) || 0, () => 0);
+  return Promise.resolve(0);
 }
 
 /* Local app: read up to LOCAL_BATCH photos in one Claude API call */
@@ -2254,7 +2256,8 @@ async function readBatch(ids) {
       try { apply(row, r); } catch (_) { row.status = "failed"; row.note = "숫자를 읽지 못했습니다. 다시 읽거나 직접 입력해 주세요"; }
     });
   } catch (e) {
-    const code = e && (e.code || e.name);
+    // an aborted fetch is a DOMException whose .code is the number 20, so check its name first
+    const code = e && (e.name === "AbortError" ? "AbortError" : (e.code || e.name));
     if (code === "AbortError" || code === "cancelled") {
       used.forEach(r => { r.status = "stopped"; r.note = "판독을 중지했습니다"; });
     } else if (code === "no_key" || code === "no_sdk") {
@@ -2725,7 +2728,10 @@ $("#appbar").addEventListener("change", e => {
   if (e.target.id === "model") { local.model = e.target.value; saveSettings(); toast(`앞으로 읽는 사진은 ${e.target.selectedOptions[0].textContent} 모델로 읽습니다.`); }
 });
 
-$("#stop").addEventListener("click", () => { stopAll("stopped", "판독을 중지했습니다"); render(); save(); });
+$("#stop").addEventListener("click", () => {
+  stopAll("stopped", "판독을 중지했습니다").then(n => { if (n) toast(`이미 보낸 요청 ${n}건을 끊었습니다. 요금이 들 수 있습니다.`); });
+  render(); save();
+});
 $("#readrest").addEventListener("click", () => { restRows().forEach(r => enqueue(r.id, true)); render(); });
 $("#pickdir").addEventListener("click", e => { e.preventDefault(); $("#dir").click(); });
 $("#dir").addEventListener("change", () => { const fl = Array.from($("#dir").files || []); $("#dir").value = ""; addFiles(fl); });

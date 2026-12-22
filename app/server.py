@@ -61,6 +61,7 @@ MODELS = tuple(MODEL_IDS)
 # On a policy decline the API retries the request on another model in the same call; Haiku has no such fallback.
 FALLBACK_MODELS = {"sonnet", "opus"}
 MAX_TOKENS = 16000
+READ_DEADLINE = 300  # seconds for one reading call in all, retries included
 MAX_BODY = 80 * 1024 * 1024
 MAX_PHOTOS = 8
 IDLE_EXIT_SECONDS = 180
@@ -171,14 +172,33 @@ def read_photos(photos: list, model: str) -> dict:
               "messages": [{"role": "user", "content": content}]}
     # The key is passed explicitly, so the SDK does not fall back to ANTHROPIC_AUTH_TOKEN or a saved login profile.
     client = anthropic.Anthropic(api_key=key, timeout=300.0, max_retries=2)
+    # Streamed, so that 판독 중지 can close a call already sent (#9). The SDK's timeout only limits each wait
+    # between bytes of a stream, so READ_DEADLINE limits the whole call.
+    reading = _Reading()
+    timer = threading.Timer(READ_DEADLINE, reading.stop, ("deadline",))
+    timer.daemon = True
     with lock:
         state["inflight"] += 1
         gen = state["cancel_gen"]
+        readings.add(reading)
+    resp = None
     try:
-        if model in FALLBACK_MODELS:
-            resp = client.beta.messages.create(betas=["server-side-fallback-2026-07-01"], fallbacks="default", **params)
-        else:
-            resp = client.messages.create(**params)
+        timer.start()
+        try:
+            if model in FALLBACK_MODELS:
+                manager = client.beta.messages.stream(betas=["server-side-fallback-2026-07-01"], fallbacks="default", **params)
+            else:
+                manager = client.messages.stream(**params)
+            with manager as stream:
+                reading.attach(stream)
+                for _ in stream:
+                    if reading.why or state["cancel_gen"] != gen:
+                        break
+                else:
+                    resp = stream.get_final_message()
+        except Exception:
+            if not (reading.why or state["cancel_gen"] != gen):
+                raise  # a closed stream can fail in any way; that is not an error here
     except (anthropic.AuthenticationError, anthropic.PermissionDeniedError):
         state["bad_key"] = _key_fp(key)
         return {"error": "bad_key", "message": "API 키가 맞지 않거나 권한이 없습니다. 키를 확인해 주세요."}
@@ -190,28 +210,76 @@ def read_photos(photos: list, model: str) -> dict:
         return {"error": "failed", "message": f"Claude API 오류 {e.status_code}: {str(e.message)[:200]}"}
     except anthropic.APIConnectionError:
         return {"error": "failed", "message": "Claude API에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요."}
+    except Exception as e:  # the connection broke while the answer was streaming in
+        return {"error": "failed", "message": f"Claude API 응답을 받다가 끊겼습니다 ({type(e).__name__}). 다시 읽어 주세요."}
     finally:
+        timer.cancel()
         with lock:
             state["inflight"] -= 1
+            readings.discard(reading)
             was_cancelled = state["cancel_gen"] != gen
+    if was_cancelled or reading.why == "cancelled":
+        return {"error": "cancelled"}
+    if reading.why == "deadline":
+        return {"error": "failed", "message": f"Claude API 응답이 {READ_DEADLINE // 60}분 넘게 걸려 끊었습니다. 다시 읽어 주세요."}
     if state["bad_key"] == _key_fp(key):  # the key works after all
         state["bad_key"] = None
-    if was_cancelled:
-        return {"error": "cancelled"}
     if resp.stop_reason == "refusal":
         return {"error": "failed", "message": "Claude가 이 사진들을 읽지 않았습니다. 숫자를 직접 입력해 주세요."}
     text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
     arr = parse_results(text)
     if arr is None:
+        # After a decline partway through, the fallback model continues the text already streamed, so the
+        # joined text is the answer. If it started over instead, its own text after the fallback block is.
+        last = max((i for i, b in enumerate(resp.content) if getattr(b, "type", "") == "fallback"), default=-1)
+        if last >= 0:
+            arr = parse_results("".join(b.text for b in resp.content[last + 1:] if getattr(b, "type", "") == "text"))
+    if arr is None:
         return {"error": "invalid_json", "message": text[:300]}
     return {"results": arr, "model": model}
 
 
+class _Reading:
+    """One call to the Claude API in progress, so that a stop or the time limit can close its stream (#9)."""
+
+    def __init__(self):
+        self.stream = None
+        self.why = None  # "cancelled" or "deadline" once it is being closed
+
+    def attach(self, stream) -> None:
+        with lock:
+            self.stream = stream
+            close = self.why is not None
+        if close:  # stopped while the call was still being sent
+            self._close()
+
+    def stop(self, why: str) -> None:
+        with lock:
+            if self.why is None:
+                self.why = why
+        self._close()
+
+    def _close(self) -> None:
+        stream = self.stream
+        if stream is not None:
+            try:
+                stream.close()
+            except Exception:
+                pass
+
+
+readings: set = set()
+
+
 def cancel_all() -> int:
-    """Calls already sent cannot be stopped; their results are dropped when they come back."""
+    """Stop every call in progress by closing its stream (#9); its answer is no longer received.
+    Returns how many calls were cut. They may still be billed, at least for what was used before the cut."""
     with lock:
         state["cancel_gen"] += 1
-        return state["inflight"]
+        cut = list(readings)
+    for reading in cut:
+        reading.stop("cancelled")
+    return len(cut)
 
 
 def heic_to_jpg(data: bytes) -> bytes:

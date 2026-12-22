@@ -152,7 +152,8 @@ def read_photos(photos: list, model: str) -> dict:
         return {"error": "no_key"}
     content = []
     for i, ph in enumerate(photos, 1):
-        content.append({"type": "text", "text": f"Photo {i}: {str(ph.get('name', ''))[:80]}"})
+        # only a running number: file names can hold places or people's names, so they never leave this PC (#10)
+        content.append({"type": "text", "text": f"Photo {i}"})
         data = ph.get("data")
         if not isinstance(data, str):  # a saved preview: read it from the 미리보기 folder
             path = preview_path(ph.get("preview"))

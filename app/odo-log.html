@@ -127,22 +127,8 @@ header p { margin: 8px 0 0; color: var(--ink-2); font-weight: 300; max-width: 66
 .appbar .row > p { margin: 0; flex: 1 1 340px; min-width: 0; color: var(--muted); }
 .appbar .row > p b { color: var(--ink); font-weight: 600; }
 .appbar .lbl { font-size: 11.5px; color: var(--muted); min-width: 7.5em; }
-.appbar .path {
-  font-family: var(--font-num); font-size: 13px;
-  border: 1px solid var(--line-strong); border-radius: var(--r); padding: 5px 8px;
-  background: var(--surface); flex: 1 1 240px; min-width: 0;
-}
 .appbar code { font-family: var(--font-num); font-size: 12.5px; background: var(--sunk); padding: 2px 6px; border-radius: 3px; overflow-wrap: anywhere; }
 .appbar .saved { font-size: 12px; color: var(--muted); }
-.scan { border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
-.scan ul { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; border-block: 1px solid var(--line); background: var(--surface); }
-.scan li { border-bottom: 1px solid var(--line); }
-.scan li:last-child { border-bottom: 0; }
-.scan label { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 10px; cursor: pointer; }
-.scan label:hover { background: var(--sunk); }
-.scan .fname { overflow-wrap: anywhere; }
-.scan .fmeta { font-family: var(--font-num); font-size: 12px; color: var(--muted); white-space: nowrap; }
-.scan .zip { font-family: var(--font-num); font-size: 10.5px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--fuel); background: var(--fuel-soft); border-radius: 3px; padding: 0 5px; margin-left: 6px; }
 
 /* Upload strip */
 .drop {
@@ -574,7 +560,6 @@ const ENERGY_TYPES = ["gasoline", "diesel", "lpg", "electric", "hydrogen", "hybr
 const UNITS = ["L", "kWh", "kg"];
 const ROW_DEFAULTS = { vehicle_id: "default", energy_type: "gasoline", unit: "L" };
 const SKEY = "odolog.settings.v1";
-const DATA_DIR = "~/Documents/계기판 주행기록";
 
 const KIND = {
   trip: { t: "구간", long: "구간 기록", dist: "구간 주행거리" },
@@ -644,7 +629,7 @@ const openDetails = new Set();
 const queue = [];
 let active = 0;
 const reader = { state: "loading" };
-const desk = { api: null, state: "none", importDir: "~/Downloads", scan: null, savedAt: null, error: null };
+const desk = { state: "none", savedAt: null, error: null };
 /* Local app mode: the page is served by app/server.py (run.bat) */
 const local = { token: null, model: "sonnet", dataDir: null, reader: null, lost: false, fastPoll: 0 };
 /* Local app mode: what records.json held when this window last read or saved it (issue #11).
@@ -1010,54 +995,6 @@ async function localHeic(file) {
   return new Blob([await res.arrayBuffer()], { type: "image/jpeg" });
 }
 
-/* HEIC -> JPEG through the Windows HEIF codec (installed app only) */
-const HEIC_PS = `$ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'
-Add-Type -AssemblyName PresentationCore
-$in = __IN__
-$out = __OUT__
-$fs = [IO.File]::OpenRead($in)
-try {
-  $dec = [Windows.Media.Imaging.BitmapDecoder]::Create($fs, [Windows.Media.Imaging.BitmapCreateOptions]::None, [Windows.Media.Imaging.BitmapCacheOption]::OnLoad)
-  $f = $dec.Frames[0]
-  $s = [Math]::Min(1.0, 2400.0 / [Math]::Max($f.PixelWidth, $f.PixelHeight))
-  $src = $f
-  if ($s -lt 1) { $src = New-Object Windows.Media.Imaging.TransformedBitmap($f, (New-Object Windows.Media.ScaleTransform($s, $s))) }
-  $enc = New-Object Windows.Media.Imaging.JpegBitmapEncoder
-  $enc.QualityLevel = 90
-  $enc.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($src))
-  $o = [IO.File]::Create($out)
-  try { $enc.Save($o) } finally { $o.Close() }
-} finally { $fs.Close() }`;
-const psq = s => "'" + String(s).replace(/'/g, "''") + "'";
-function psEncode(script) {
-  let bin = "";
-  for (let i = 0; i < script.length; i++) { const c = script.charCodeAt(i); bin += String.fromCharCode(c & 0xff, c >> 8); }
-  return btoa(bin);
-}
-let convChain = Promise.resolve();
-function convertHeic(file) {
-  const job = convChain.then(async () => {
-    const d = desk.api;
-    const tmp = String(await d.os.tmpdir()).replace(/[\\/]+$/, "");
-    const id = uid();
-    const inP = `${tmp}\\odolog-${id}.heic`, outP = `${tmp}\\odolog-${id}.jpg`;
-    await d.fs.writeFile(inP, new Uint8Array(await file.arrayBuffer()));
-    try {
-      const script = HEIC_PS.replace("__IN__", () => psq(inP)).replace("__OUT__", () => psq(outP));
-      const r = await d.childProcess.exec(`powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${psEncode(script)}`, { timeout: 90000 });
-      if (r.code !== 0) throw new Error((r.stderr || "").trim() || `exit ${r.code}`);
-      const bytes = await d.fs.readFile(outP);
-      return new Blob([bytes], { type: "image/jpeg" });
-    } finally {
-      d.fs.rm(inP, { force: true }).catch(() => {});
-      d.fs.rm(outP, { force: true }).catch(() => {});
-    }
-  });
-  convChain = job.catch(() => {});
-  return job;
-}
-
 /* ---------- storage ---------- */
 function migrate(r) {
   if (r.dist === undefined) r.dist = r.trip ?? null;
@@ -1084,13 +1021,12 @@ function load() {
   try {
     const s = JSON.parse(localStorage.getItem(SKEY) || "{}");
     if (s.view === "trip" || s.view === "fuel") view = s.view;
-    if (typeof s.importDir === "string" && s.importDir) desk.importDir = s.importDir;
     if (s.model === "sonnet" || s.model === "haiku" || s.model === "opus") local.model = s.model;
     if (s.joinCar === false) joinCar = false;
   } catch (_) {}
 }
 function saveSettings() {
-  try { localStorage.setItem(SKEY, JSON.stringify({ view, importDir: desk.importDir, model: local.model, joinCar })); } catch (_) {}
+  try { localStorage.setItem(SKEY, JSON.stringify({ view, model: local.model, joinCar })); } catch (_) {}
 }
 const isRev = v => Number.isInteger(v) && v >= 0;
 /* Records read back from the local app's file win over this browser's copy.
@@ -1131,8 +1067,7 @@ function save() {
   saveTimer = setTimeout(() => {
     const data = snapshot();
     if (!sync.stale) storeLocal(data);   // a window of an earlier run must not overwrite the copy the new window uses
-    if (desk.state === "ready") writeRecordsFile(data);
-    else if (desk.state === "local") writeLocalRecords();
+    if (desk.state === "local") writeLocalRecords();
   }, 300);
 }
 const busyRow = r => r.status === "reading" || r.status === "queued" || r.status === "inspecting";
@@ -1225,20 +1160,6 @@ function writeLocalRecords() {
     const { edited, deleted } = localChanges();
     const n = edited.length + deleted.size;
     desk.error = `기록 파일을 저장하지 못했습니다${n ? ` (저장 안 된 기록 ${n}건)` : ""}: ` + String(e && e.message || e);
-  }).finally(renderAppbar);
-}
-function writeRecordsFile(data) {
-  const fs = desk.api.fs;
-  const path = `${DATA_DIR}/records.json`;
-  const json = JSON.stringify({ ...data, savedAt: new Date().toISOString() });
-  writeChain = writeChain.then(async () => {
-    await fs.mkdir(DATA_DIR, { recursive: true });
-    await fs.writeFile(path + ".tmp", json, "utf8");
-    await fs.rename(path + ".tmp", path);
-    desk.savedAt = new Date();
-    desk.error = null;
-  }).catch(e => {
-    desk.error = "기록 파일을 저장하지 못했습니다: " + String(e && e.message || e);
   }).finally(renderAppbar);
 }
 
@@ -1900,17 +1821,7 @@ function renderAppbar() {
   if (s === "none") { bar.hidden = true; bar.innerHTML = ""; return; }
   bar.hidden = false;
   let html = "";
-  if (s === "install") {
-    html = `<div class="row"><p><b>PC 앱으로 설치할 수 있습니다.</b> 설치하면 독립된 창과 아이콘으로 열리고, 다운로드 폴더의 사진과 zip을 바로 가져오며, HEIC 사진도 자동으로 변환해 읽고, 기록을 PC 파일로 저장합니다.</p><button class="btn primary" type="button" id="install">PC 앱으로 설치</button></div>`;
-  } else if (s === "installed") {
-    html = `<div class="row"><p><b>이 PC에 앱이 설치되어 있습니다.</b> 설치된 "계기판 사진 기록" 앱 창에서 열면 폴더에서 사진을 가져오고, 기록을 PC 파일로 저장할 수 있습니다.</p></div>`;
-  } else if (s === "prompt") {
-    html = `<div class="row"><p><b>PC 폴더 사용을 허용해 주세요.</b> 허용하면 다운로드 폴더 같은 곳에서 사진과 zip을 바로 가져오고, HEIC를 JPG로 변환하고, 기록을 <code>${esc(DATA_DIR)}</code>에 저장합니다.</p><button class="btn primary" type="button" id="grant">PC 폴더 사용 허용</button></div>`;
-  } else if (s === "denied") {
-    html = `<div class="row"><p><b>PC 폴더 사용이 꺼져 있습니다.</b> 사진은 위에서 직접 올릴 수 있습니다. 폴더 기능을 쓰려면 권한 설정에서 켜 주세요.</p><button class="btn" type="button" id="manage">권한 설정 열기</button></div>`;
-  } else if (s === "blocked") {
-    html = `<div class="row"><p><b>PC 폴더 기능을 아직 쓸 수 없습니다.</b> Claude 앱에 로그인돼 있는지 확인한 뒤 다시 확인을 눌러 주세요. 사진은 위에서 직접 올릴 수 있습니다.</p><button class="btn" type="button" id="recheck">다시 확인</button></div>`;
-  } else if (s === "local") {
+  if (s === "local") {
     const c = local.reader || {};
     const saved = desk.error ? `<span class="saved" style="color:var(--bad)">${esc(desk.error)}</span>`
       : desk.savedAt ? `<span class="saved">${pad(desk.savedAt.getHours())}:${pad(desk.savedAt.getMinutes())} 자동 저장됨</span>` : "";
@@ -1922,25 +1833,9 @@ function renderAppbar() {
     html = (local.lost ? `<div class="row"><p><b>로컬 앱과 연결이 끊겼습니다.</b> run.bat을 다시 실행해 주세요. 새 창이 열리면 이 창은 닫아도 됩니다.</p></div>` : "") +
       `<div class="row"><span class="lbl">숫자 판독</span>${status}<label class="lbl" for="model" style="min-width:auto">모델</label><select class="btn" id="model">${opt("sonnet", "정확하게 (Sonnet)")}${opt("haiku", "빠르게 (Haiku)")}${opt("opus", "가장 꼼꼼하게 (Opus)")}</select></div>
       <div class="row"><span class="lbl">기록 저장 위치</span><code>${esc(local.dataDir || "data")}</code><button class="btn" type="button" id="openlocal">폴더 열기</button>${saved}</div>`;
-  } else if (s === "ready") {
-    const saved = desk.error ? `<span class="saved" style="color:var(--bad)">${esc(desk.error)}</span>`
-      : desk.savedAt ? `<span class="saved">${pad(desk.savedAt.getHours())}:${pad(desk.savedAt.getMinutes())} 자동 저장됨</span>` : "";
-    html = `<div class="row"><label class="lbl" for="importdir">가져올 폴더</label><input class="path" id="importdir" value="${esc(desk.importDir)}" spellcheck="false" autocomplete="off"><button class="btn primary" type="button" id="scan">새 사진 찾기</button></div>
-      <div class="row"><span class="lbl">기록 저장 위치</span><code>${esc(DATA_DIR)}</code><button class="btn" type="button" id="opendir">폴더 열기</button>${saved}</div>`;
-    if (desk.scan) {
-      const sc = desk.scan;
-      const n = sc.items.filter(i => i.checked).length;
-      html += `<div class="scan">${sc.items.length
-        ? `<div class="row"><p><b>${esc(sc.dir)}</b>에서 아직 가져오지 않은 사진·zip ${sc.total}개를 찾았습니다${sc.total > sc.items.length ? ` (최근 ${sc.items.length}개만 표시)` : ""}. 가져올 파일을 고르세요.</p><button class="btn" type="button" id="scanall">${sc.items.every(i => i.checked) ? "모두 해제" : "모두 선택"}</button></div>
-          <ul>${sc.items.map((it, i) => `<li><label><input type="checkbox" data-scan="${i}"${it.checked ? " checked" : ""}><span class="fname">${esc(it.name)}${it.zip ? `<span class="zip">ZIP</span>` : ""}</span><span class="fmeta">${esc(fmtFull(fmtLocal(new Date(it.mtime))).slice(0, -3))} · ${fmtSize(it.size)}</span></label></li>`).join("")}</ul>
-          <div class="row"><button class="btn primary" type="button" id="doimport"${n ? "" : " disabled"}>선택한 ${n}개 가져오기</button><button class="btn" type="button" id="scanclose">닫기</button></div>`
-        : `<div class="row"><p><b>${esc(sc.dir)}</b>에 새로 가져올 사진이나 zip이 없습니다.</p><button class="btn" type="button" id="scanclose">닫기</button></div>`}</div>`;
-    }
   }
   const focusedId = document.activeElement && bar.contains(document.activeElement) ? document.activeElement.id : null;
-  const dirVal = $("#importdir") ? $("#importdir").value : null;
   bar.innerHTML = html;
-  if (dirVal != null && $("#importdir")) $("#importdir").value = dirVal;
   if (focusedId && document.getElementById(focusedId)) document.getElementById(focusedId).focus({ preventScroll: true });
 }
 
@@ -2136,8 +2031,7 @@ function apply(row, r) {
 }
 
 function heicNote() {
-  if (desk.state === "ready" || desk.state === "local") return "Windows에서 HEIC를 열지 못했습니다. Microsoft Store의 'HEIF 이미지 확장'을 설치하거나 JPG로 올려 주세요";
-  if (desk.state === "install" || desk.state === "installed") return "HEIC는 PC 앱에서 열면 자동으로 변환해 읽습니다. 지금은 거리를 직접 입력하거나 JPG로 올려 주세요";
+  if (desk.state === "local") return "Windows에서 HEIC를 열지 못했습니다. Microsoft Store의 'HEIF 이미지 확장'을 설치하거나 JPG로 올려 주세요";
   return "이 화면에서 열 수 없는 사진 형식입니다. JPG로 올리거나 거리를 직접 입력해 주세요";
 }
 
@@ -2158,9 +2052,9 @@ async function inspect(row, file) {
   else { row.date = null; row.dateSource = "none"; }
 
   let bmp = await decode(file);
-  if (!bmp && isHeic(row) && (desk.state === "ready" || desk.state === "local")) {
+  if (!bmp && isHeic(row) && desk.state === "local") {
     try {
-      const jpg = desk.state === "local" ? await localHeic(file) : await convertHeic(file);
+      const jpg = await localHeic(file);
       converted.set(row.id, jpg);
       bmp = await decode(jpg);
     } catch (_) { bmp = null; }
@@ -2272,124 +2166,6 @@ async function addFiles(list, extraSources) {
   render(); save();
 }
 
-/* ---------- installed app (desktop) ---------- */
-function drawIcon() {
-  const c = document.createElement("canvas");
-  c.width = c.height = 256;
-  const g = c.getContext("2d");
-  g.fillStyle = "#f7f4ee";
-  g.beginPath(); g.roundRect(8, 8, 240, 240, 56); g.fill();
-  g.strokeStyle = "#1c1b19"; g.lineCap = "round";
-  g.lineWidth = 18; g.beginPath(); g.arc(128, 160, 82, Math.PI * 1.05, Math.PI * 1.95); g.stroke();
-  g.lineWidth = 9;
-  for (const a of [1.2, 1.4, 1.6, 1.8]) {
-    const t = Math.PI * a;
-    g.beginPath(); g.moveTo(128 + Math.cos(t) * 56, 160 + Math.sin(t) * 56); g.lineTo(128 + Math.cos(t) * 66, 160 + Math.sin(t) * 66); g.stroke();
-  }
-  g.strokeStyle = "#b5652a"; g.lineWidth = 14;
-  g.beginPath(); g.moveTo(128, 160); g.lineTo(128 + Math.cos(Math.PI * 1.72) * 70, 160 + Math.sin(Math.PI * 1.72) * 70); g.stroke();
-  g.fillStyle = "#1c1b19"; g.beginPath(); g.arc(128, 160, 15, 0, Math.PI * 2); g.fill();
-  g.fillStyle = "#1c1b19";
-  g.beginPath(); g.roundRect(70, 196, 116, 30, 7); g.fill();
-  g.fillStyle = "#f7f4ee"; g.font = "700 22px Consolas, monospace"; g.textAlign = "center"; g.textBaseline = "middle";
-  g.fillText("000km", 128, 212);
-  return c.toDataURL("image/png");
-}
-async function deskReady() {
-  desk.state = "ready";
-  const fs = desk.api.fs;
-  try {
-    await fs.mkdir(DATA_DIR, { recursive: true });
-    const path = `${DATA_DIR}/records.json`;
-    if (await fs.exists(path)) {
-      const d = JSON.parse(await fs.readFile(path, "utf8"));
-      if (Array.isArray(d.rows)) {
-        const ids = new Set(d.rows.map(r => r.id));
-        rows = d.rows.filter(r => r && typeof r.id === "string").map(migrate).concat(rows.filter(r => !ids.has(r.id)));
-      }
-      if (Array.isArray(d.importedSources)) d.importedSources.forEach(k => importedSources.add(k));
-      if (rows.length) showExamples = false;
-      desk.savedAt = d.savedAt ? new Date(d.savedAt) : null;
-    } else if (rows.length) {
-      save();
-    }
-  } catch (e) {
-    desk.error = "기록 파일을 읽지 못했습니다: " + String(e && e.message || e);
-  }
-  renderAppbar(); renderReader(); render();
-}
-async function deskCheck() {
-  let ps = "unavailable";
-  try { ps = await desk.api.permissions.state("full-access"); } catch (_) {}
-  if (ps === "granted") return deskReady();
-  desk.state = ps === "denied" ? "denied" : ps === "prompt" ? "prompt" : "blocked";
-  renderAppbar(); renderReader();
-}
-(async () => {
-  let d = null;
-  try { d = canUse() ? await window.claude.use("desktop") : null; } catch (_) { d = null; }
-  desk.api = d;
-  if (!d) { if (desk.state === "none") renderAppbar(); return; }
-  if (!d.fs) {
-    let st = "unavailable";
-    try { st = await d.install.state(); } catch (_) {}
-    desk.state = st === "available" ? "install" : st === "installed" ? "installed" : "none";
-    renderAppbar();
-    return;
-  }
-  try { d.app.dock.setIcon(drawIcon()).catch(() => {}); } catch (_) {}
-  await deskCheck();
-})();
-
-async function scanFolder() {
-  const input = $("#importdir");
-  const dir = (input && input.value.trim()) || "~/Downloads";
-  desk.importDir = dir; saveSettings();
-  const fs = desk.api.fs;
-  let entries;
-  try { entries = await fs.readdir(dir); }
-  catch (e) { toast(`폴더를 열 수 없습니다: ${dir}`); return; }
-  const items = [];
-  for (const e of entries) {
-    if (!e.isFile || !(IMG_RE.test(e.name) || isZipName(e.name))) continue;
-    const path = dir.replace(/[\\/]+$/, "") + "/" + e.name;
-    try {
-      const st = await fs.stat(path);
-      const key = `${e.name}|${st.size}|${Math.floor(st.mtimeMs)}`;
-      if (importedSources.has(key) || rows.some(r => r.key === key)) continue;
-      items.push({ path, name: e.name, size: st.size, mtime: st.mtimeMs, key, zip: isZipName(e.name), checked: true });
-    } catch (_) {}
-  }
-  items.sort((a, b) => b.mtime - a.mtime);
-  desk.scan = { dir, items: items.slice(0, 200), total: items.length };
-  renderAppbar();
-}
-async function importSelected() {
-  const fs = desk.api.fs;
-  const sel = desk.scan.items.filter(i => i.checked);
-  const btn = $("#doimport");
-  if (btn) { btn.disabled = true; btn.textContent = "가져오는 중…"; }
-  const out = [], sources = [], failed = [];
-  for (const it of sel) {
-    try {
-      const bytes = await fs.readFile(it.path);
-      const lm = Math.floor(it.mtime);
-      if (it.zip) {
-        out.push(...await unzipPhotos(new Blob([bytes]), it.name));
-      } else {
-        out.push({ file: new File([bytes], it.name, { type: guessType(it.name), lastModified: lm }), key: it.key, from: null });
-      }
-      sources.push(it.key);
-    } catch (e) {
-      failed.push(it.name + (String(e && e.message).startsWith("EFBIG") ? " (파일이 너무 큼)" : ""));
-    }
-  }
-  desk.scan = null;
-  renderAppbar();
-  if (failed.length) toast(`가져오지 못한 파일: ${failed.slice(0, 3).join(", ")}${failed.length > 3 ? ` 외 ${failed.length - 3}개` : ""}`);
-  await addFiles(out, sources);
-}
-
 /* ---------- export ---------- */
 const COLS = ["종류", "촬영일시", "날짜 출처", "계기판 화면", "거리(km)", "총 주행거리(km)", "직전 대비(km)", "연비(km/L)", "주행시간", "주행가능거리(km)", "위도", "경도", "주유 구분", "금액(원)", "단가(원/L)", "주유량(L)", "장소명", "파일명", "차량", "에너지 종류", "단위"];
 function tableData() {
@@ -2425,15 +2201,6 @@ function csvName() { return `${view === "trip" ? "구간주행기록" : view ===
 $("#csv").addEventListener("click", async () => {
   const q = v => /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
   const csv = "﻿" + [COLS, ...tableData()].map(r => r.map(q).join(",")).join("\r\n");
-  if (desk.state === "ready") {
-    const path = `${DATA_DIR}/${csvName()}`;
-    try {
-      await desk.api.fs.mkdir(DATA_DIR, { recursive: true });
-      await desk.api.fs.writeFile(path, csv, "utf8");
-      toast(`${csvName()} 파일로 저장했습니다.`, "폴더에서 보기", () => desk.api.shell.showItemInFolder(path).catch(() => {}));
-    } catch (e) { toast("CSV를 저장하지 못했습니다: " + String(e && e.message || e)); }
-    return;
-  }
   if (desk.state === "local") {
     const r = await post("/api/csv", { name: csvName(), text: csv }).catch(e => ({ error: String(e) }));
     if (r.error) toast("CSV를 저장하지 못했습니다: " + (r.message || r.error));
@@ -2669,53 +2436,12 @@ function removeRow(id) {
   });
 }
 
-$("#appbar").addEventListener("click", async e => {
+$("#appbar").addEventListener("click", e => {
   const b = e.target.closest("button");
-  if (!b) return;
-  const d = desk.api;
-  if (b.id === "install") {
-    try {
-      const res = await d.install.request();
-      if (res === "installed") { desk.state = "installed"; renderAppbar(); toast("설치를 시작했습니다. 설치된 앱 창에서 폴더 기능을 쓸 수 있습니다."); }
-      else if (res === "failed") toast("설치하지 못했습니다. 잠시 뒤 다시 눌러 주세요.");
-    } catch (_) { toast("이 화면에서는 설치할 수 없습니다. Claude 데스크톱 앱에서 열어 주세요."); }
-  } else if (b.id === "grant") {
-    try {
-      const st = await d.permissions.request(["full-access"]);
-      if (st["full-access"] === "granted") await deskReady();
-      else { desk.state = st["full-access"] === "denied" ? "denied" : "blocked"; renderAppbar(); }
-    } catch (_) { toast("허용 창을 열지 못했습니다. 창을 앞으로 가져온 뒤 다시 눌러 주세요."); }
-  } else if (b.id === "manage") {
-    try { await d.permissions.manage(); } catch (_) {}
-    await deskCheck();
-  } else if (b.id === "recheck") {
-    await deskCheck();
-  } else if (b.id === "scan") {
-    b.disabled = true; b.textContent = "찾는 중…";
-    await scanFolder();
-  } else if (b.id === "scanall") {
-    const all = desk.scan.items.every(i => i.checked);
-    desk.scan.items.forEach(i => { i.checked = !all; });
-    renderAppbar();
-  } else if (b.id === "scanclose") {
-    desk.scan = null; renderAppbar();
-  } else if (b.id === "doimport") {
-    await importSelected();
-  } else if (b.id === "openlocal") {
-    post("/api/open").catch(() => {});
-  } else if (b.id === "opendir") {
-    try { await d.fs.mkdir(DATA_DIR, { recursive: true }); await d.shell.openPath(DATA_DIR); }
-    catch (err) { toast("폴더를 열지 못했습니다: " + String(err && err.message || err)); }
-  }
+  if (b && b.id === "openlocal") post("/api/open").catch(() => {});
 });
 $("#appbar").addEventListener("change", e => {
-  const cb = e.target.closest("input[data-scan]");
-  if (cb && desk.scan) { desk.scan.items[+cb.dataset.scan].checked = cb.checked; renderAppbar(); return; }
-  if (e.target.id === "importdir") { desk.importDir = e.target.value.trim() || "~/Downloads"; saveSettings(); }
   if (e.target.id === "model") { local.model = e.target.value; saveSettings(); toast(`앞으로 읽는 사진은 ${e.target.selectedOptions[0].textContent} 모델로 읽습니다.`); }
-});
-$("#appbar").addEventListener("keydown", e => {
-  if (e.target.id === "importdir" && e.key === "Enter") { e.preventDefault(); $("#scan") && $("#scan").click(); }
 });
 
 $("#stop").addEventListener("click", () => { stopAll("stopped", "판독을 중지했습니다"); render(); save(); });

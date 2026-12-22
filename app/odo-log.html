@@ -1854,9 +1854,9 @@ function toast(msg, actionLabel, action) {
 function applyPing(p) {
   local.dataDir = p.dataDir || local.dataDir;
   local.template = p.template || null;
-  const ck = `${p.template || ""}|${p.templateMtime ?? ""}`;
-  if (p.template && ck !== carlogKey) loadCarlog(ck);
-  else if (!p.template && carlog.rows.length) { carlog = { file: null, mtime: null, rows: [] }; carlogKey = ck; }
+  const ck = `${p.carlog || ""}|${p.carlogMtime ?? ""}`;
+  if (p.carlog && ck !== carlogKey) loadCarlog(ck);
+  else if (!p.carlog && carlog.rows.length) { carlog = { file: null, mtime: null, rows: [] }; carlogKey = ck; }
   local.reader = p.reader || { sdk: false, key: false };
   local.lost = false;
   reader.state = !local.reader.sdk ? "nosdk" : !local.reader.key ? "nokey" : local.reader.keyBad ? "badkey" : "ready";

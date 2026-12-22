@@ -420,13 +420,24 @@ def _col_letter(n: int) -> str:
     return s
 
 
+def find_carlog() -> str | None:
+    """The car-log export to show beside the photo records: the newest .xlsx in data/차계부 that one of
+    the importers in carlog_import.py recognises. data/서식 is only for the Excel export's layout."""
+    if not os.path.isdir(CARLOG_DIR):
+        return None
+    found = [os.path.join(CARLOG_DIR, f) for f in os.listdir(CARLOG_DIR)
+             if f.lower().endswith(".xlsx") and not f.startswith("~$") and os.path.isfile(os.path.join(CARLOG_DIR, f))]
+    found = [f for f in found if carlog_import.importer_for(f)]
+    return max(found, key=os.path.getmtime) if found else None
+
+
 _carlog_cache: dict = {"key": None, "data": None}
 
 
 def carlog_data() -> dict:
-    """The rows of the newest car-log export (the same workbook find_template picks), for showing them
+    """The rows of the newest car-log export (find_carlog), in the common form, for showing them
     beside the photo records. Read only; cached until the file changes."""
-    path = find_template()
+    path = find_carlog()
     if not path:
         return {"ok": True, "file": None, "mtime": None, "rows": []}
     key = (path, os.path.getmtime(path))
@@ -733,11 +744,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not path.startswith("/api/") or not self._authed():
             return self._json(403, {"error": "forbidden"})
         if path == "/api/ping":
-            tpl = find_template()
+            tpl, car = find_template(), find_carlog()
             return self._json(200, {"ok": True, "version": VERSION, "reader": reader_status(),
                                     "dataDir": DATA_DIR, "models": list(MODELS),
                                     "template": os.path.basename(tpl) if tpl else None,
-                                    "templateMtime": os.path.getmtime(tpl) if tpl else None})
+                                    "templateMtime": os.path.getmtime(tpl) if tpl else None,
+                                    "carlog": os.path.basename(car) if car else None,
+                                    "carlogMtime": os.path.getmtime(car) if car else None})
         if path == "/api/carlog":
             return self._json(200, carlog_data())
         if path == "/api/records":

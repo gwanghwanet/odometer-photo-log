@@ -36,6 +36,9 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build_standalone import build_page  # noqa: E402
+import carlog_import  # noqa: E402
+from xlsx_read import attr as _attr, col_index as _col_index, number as _num, si_text as _si_text  # noqa: E402
+from xlsx_read import sheet_names, sheet_parts as _sheet_parts  # noqa: E402
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(APP_DIR)
@@ -363,13 +366,10 @@ def _v2_fields(r: dict) -> dict:
     return {"차량": vid[:40], "에너지 종류": energy, "단위": unit}
 
 
-def _is_carlog(path: str) -> bool:
-    try:
-        with zipfile.ZipFile(path) as z:
-            parts = _sheet_parts({n: z.read(n) for n in ("xl/workbook.xml", "xl/_rels/workbook.xml.rels")})
-    except (zipfile.BadZipFile, KeyError, OSError):
-        return False
-    return SHEET_FUEL in parts and SHEET_DRIVE in parts
+def _is_template(path: str) -> bool:
+    """A workbook the export can copy: one with the 주유(충전) and 주행 sheets."""
+    names = sheet_names(path)
+    return SHEET_FUEL in names and SHEET_DRIVE in names
 
 
 def find_template() -> str | None:
@@ -380,20 +380,10 @@ def find_template() -> str | None:
             continue
         found = [os.path.join(d, f) for f in os.listdir(d)
                  if f.lower().endswith(".xlsx") and not f.startswith("~$") and os.path.isfile(os.path.join(d, f))]
-        found = [f for f in found if _is_carlog(f)]
+        found = [f for f in found if _is_template(f)]
         if found:
             return max(found, key=os.path.getmtime)
     return None
-
-
-def _num(v) -> float | None:
-    if v is None or v == "":
-        return None
-    try:
-        x = float(str(v).replace(",", ""))
-    except ValueError:
-        return None
-    return x if x == x else None  # drop NaN
 
 
 def _int_str(v, comma: bool = False) -> str:
@@ -422,83 +412,12 @@ def _xml_text(s) -> str:
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace(chr(13), "&#13;")
 
 
-def _col_index(letters: str) -> int:
-    n = 0
-    for ch in letters:
-        n = n * 26 + (ord(ch) - 64)
-    return n
-
-
 def _col_letter(n: int) -> str:
     s = ""
     while n:
         n, r = divmod(n - 1, 26)
         s = chr(65 + r) + s
     return s
-
-
-def _attr(tag: str, name: str) -> str | None:
-    m = re.search(r"\s" + re.escape(name) + r'="([^"]*)"', tag)
-    return m.group(1) if m else None
-
-
-def _si_text(si: str) -> str:
-    return html.unescape("".join(re.findall(r"<t(?:\s[^>]*)?>(.*?)</t>", si, re.S)))
-
-
-def _sheet_parts(blobs: dict) -> dict:
-    """Sheet name -> path of its XML part inside the workbook."""
-    wb = blobs["xl/workbook.xml"].decode("utf-8")
-    rels = blobs["xl/_rels/workbook.xml.rels"].decode("utf-8")
-    targets = {}
-    for m in re.finditer(r"<Relationship\b[^>]*>", rels):
-        rid, tgt = _attr(m.group(0), "Id"), _attr(m.group(0), "Target")
-        if rid and tgt:
-            targets[rid] = tgt.lstrip("/") if tgt.startswith("/") else "xl/" + tgt
-    parts = {}
-    for m in re.finditer(r"<sheet\b[^>]*>", wb):
-        name, rid = _attr(m.group(0), "name"), _attr(m.group(0), "r:id")
-        if name is not None and rid in targets:
-            parts[html.unescape(name)] = targets[rid]
-    return parts
-
-
-def read_sheets(path: str) -> dict:
-    """Every sheet of an .xlsx as (headers, rows), each row a {header: text} dict. Standard library only."""
-    with zipfile.ZipFile(path) as z:
-        blobs = {n: z.read(n) for n in z.namelist() if n.endswith((".xml", ".rels"))}
-    parts = _sheet_parts(blobs)
-    sst = re.findall(r"<si>.*?</si>|<si/>", blobs.get("xl/sharedStrings.xml", b"").decode("utf-8"), re.S)
-    out = {}
-    for name, part in parts.items():
-        xml = blobs.get(part, b"").decode("utf-8")
-        grid = []
-        for r in re.finditer(r"<row\b[^>]*?(?:/>|>(.*?)</row>)", xml, re.S):
-            cells = {}
-            for c in re.finditer(r"<c\b([^>]*?)(?:/>|>(.*?)</c>)", r.group(1) or "", re.S):
-                attrs, inner = " " + c.group(1), c.group(2) or ""
-                ref = re.match(r"([A-Z]+)", _attr(attrs, "r") or "")
-                if not ref:
-                    continue
-                kind = _attr(attrs, "t")
-                v = re.search(r"<v>(.*?)</v>", inner, re.S)
-                if kind == "s" and v:
-                    i = int(v.group(1))
-                    text = _si_text(sst[i]) if i < len(sst) else ""
-                elif kind == "inlineStr":
-                    text = _si_text(inner)
-                else:
-                    text = html.unescape(v.group(1)) if v else ""
-                cells[_col_index(ref.group(1))] = text
-            grid.append(cells)
-        if not grid:
-            out[name] = ([], [])
-            continue
-        width = max((max(r) for r in grid if r), default=0)
-        head = [grid[0].get(i, "").strip() for i in range(1, width + 1)]
-        rows = [{head[i - 1]: r.get(i, "") for i in range(1, width + 1)} for r in grid[1:] if any(v.strip() for v in r.values())]
-        out[name] = (head, rows)
-    return out
 
 
 _carlog_cache: dict = {"key": None, "data": None}
@@ -514,23 +433,9 @@ def carlog_data() -> dict:
     if _carlog_cache["key"] == key:
         return _carlog_cache["data"]
     try:
-        sheets = read_sheets(path)
+        rows = carlog_import.read_rows(path)
     except (zipfile.BadZipFile, KeyError, OSError, ValueError) as e:
         return {"ok": False, "error": "bad_carlog", "file": os.path.basename(path), "message": str(e), "rows": []}
-    rows = []
-    for sheet, kind in ((SHEET_FUEL, "fuel"), (SHEET_DRIVE, "trip"), (SHEET_REPAIR, "repair"), (SHEET_OTHER, "other")):
-        for i, r in enumerate(sheets.get(sheet, ([], []))[1]):
-            day = str(r.get("날짜", "")).strip()
-            if not re.match(r"^\d{4}\.\d{2}\.\d{2}$", day):
-                continue
-            rows.append({
-                "id": f"m-{kind}-{i}", "kind": kind, "day": day.replace(".", "-"),
-                "odo": _num(r.get("누적주행거리")), "type": str(r.get("구분", "")).strip(),
-                "amount": _num(r.get("금액")), "price": _num(r.get("단가")), "liters": _num(r.get("주유량")),
-                "seg": _num(r.get("구간거리")), "eff": _num(r.get("구간연비")),
-                "item": str(r.get("정비항목") or r.get("지출항목") or "").strip(),
-                "place": str(r.get("장소명") or "").strip(), "memo": str(r.get("메모") or "").strip(),
-            })
     data = {"ok": True, "file": os.path.basename(path), "mtime": key[1], "rows": rows}
     _carlog_cache.update(key=key, data=data)
     return data

@@ -411,10 +411,14 @@ footer p { margin: 0 0 4px; }
 .mf { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .mf .ml { font-size: 11.5px; color: var(--muted); }
 .mf .mv { font-family: var(--font-num); overflow-wrap: anywhere; }
+.mf .mv.txt { font-family: var(--font-body); }
 .btn.mcopy { padding: 2px 8px; font-size: 12px; }
 .mitem details { font-size: 12.5px; color: var(--muted); }
 .mitem details ul { margin: 6px 0 0; padding-left: 18px; font-family: var(--font-num); }
 .mempty { padding: 14px 0; color: var(--muted); font-size: 13.5px; }
+.mitem.is-done .mper, .mitem.is-done .mfields { color: var(--muted); }
+.mtop .mdone { margin-left: auto; }
+.missnote.bad { color: var(--bad); }
 #misscopybox input { font-family: var(--font-num); font-size: 13px; border: 1px solid var(--line); border-radius: var(--r); background: var(--sunk); color: var(--ink); padding: 6px 8px; }
 
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -504,9 +508,11 @@ footer p { margin: 0 0 4px; }
         <button type="button" data-u="week" aria-pressed="true">주</button>
         <button type="button" data-u="month" aria-pressed="false">월</button>
       </div>
+      <button class="btn" id="misshide" type="button" aria-pressed="false">입력함 숨기기</button>
       <button class="btn" id="missclose" type="button">닫기</button>
     </div>
     <p class="missnote" id="missnote"></p>
+    <p class="missnote bad" id="misserr" role="alert" hidden></p>
     <div class="copybox" id="misscopybox" hidden>
       <label for="misscopytext">이 화면에서는 자동 복사가 막혀 있습니다. 아래 글자가 선택되어 있으니 Ctrl+C(⌘C)로 복사하세요.</label>
       <input id="misscopytext" readonly>
@@ -685,6 +691,7 @@ let joinCar = true;
 /* 차계부에 빠진 기록 panel (local app with a car-log export only); the drive grouping unit is a view setting */
 let missOpen = false;
 let missUnit = "week";
+let missHide = false;
 
 /* ---------- helpers ---------- */
 const $ = s => document.querySelector(s);
@@ -1065,10 +1072,11 @@ function load() {
     if (s.model === "sonnet" || s.model === "haiku" || s.model === "opus") local.model = s.model;
     if (s.joinCar === false) joinCar = false;
     if (s.missUnit === "day" || s.missUnit === "week" || s.missUnit === "month") missUnit = s.missUnit;
+    if (s.missHide === true) missHide = true;
   } catch (_) {}
 }
 function saveSettings() {
-  try { localStorage.setItem(SKEY, JSON.stringify({ view, model: local.model, joinCar, missUnit })); } catch (_) {}
+  try { localStorage.setItem(SKEY, JSON.stringify({ view, model: local.model, joinCar, missUnit, missHide })); } catch (_) {}
 }
 const isRev = v => Number.isInteger(v) && v >= 0;
 /* Records read back from the local app's file win over this browser's copy.
@@ -1442,43 +1450,155 @@ function missingEntries(items, unit) {
   entries.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.odo - b.odo || (a.kind === "trip" ? -1 : 1)));
   return { entries, skipped };
 }
-function missField(label, shown, value) {
-  return `<span class="mf"><span class="ml">${esc(label)}</span><span class="mv">${esc(shown)}</span>` +
+function missField(label, shown, value, text) {
+  return `<span class="mf"><span class="ml">${esc(label)}</span><span class="mv${text ? " txt" : ""}">${esc(shown)}</span>` +
     `<button class="btn mcopy" type="button" data-copy="${esc(value)}" aria-label="${esc(label)} ${esc(value)} 복사">복사</button></span>`;
 }
-function missItemHtml(e) {
+function missItemHtml(e, st) {
   const r = e.rows[e.rows.length - 1];
-  const fields = [missField("날짜", e.day, e.day), missField("총 주행거리", `${fmtNum(e.odo, 0)} km`, String(e.odo)), missField("메모", e.memo, e.memo)];
+  const fields = [missField("날짜", e.day, e.day), missField("총 주행거리", `${fmtNum(e.odo, 0)} km`, String(e.odo)), missField("메모", e.memo, e.memo, true)];
   if (e.kind === "fuel") {
     const liters = fuelLiters(r);
     if (r.cost != null) fields.push(missField("금액", `${fmtNum(r.cost, 0)}원`, String(r.cost)));
     if (r.price != null) fields.push(missField("단가", `${fmtNum(r.price, 0)}원`, String(r.price)));
     if (liters != null) fields.push(missField("주유량", `${liters.toFixed(2)} L`, liters.toFixed(2)));
-    if (r.place) fields.push(missField("장소명", r.place, r.place));
+    if (r.place) fields.push(missField("장소명", r.place, r.place, true));
   }
   const kind = e.kind === "trip" ? "주행" : "주유";
   const what = e.kind === "trip" ? `${MISS_UNITS[e.unit]} · 사진 ${e.rows.length}장` : "사진 1장";
   const photos = e.rows.map(p => `<li>${esc(dotDay(p.date.slice(0, 10)))}${p.dateNoTime ? "" : " " + esc(p.date.slice(11, 16))} · ${esc(fmtNum(p.odo, 0))} km · ${esc(photoMemo(p))}</li>`).join("");
-  return `<li class="mitem" data-mid="${esc(e.id)}">
-    <div class="mtop"><span class="kindtag ${e.kind}">${kind}</span><span class="mper">${esc(e.label)}<small>${esc(what)}</small></span></div>
+  const stChip = st.k === "done" ? chip({ k: "ok", t: "입력함" }) : st.k === "part" ? chip({ k: "warn", t: `일부 입력함 (${st.n}/${st.of}장)` }) : "";
+  const canMark = marks.state === "ready" && !marks.stale;
+  const act = st.k === "done" ? "입력함 표시 지우기" : st.k === "part" ? "나머지도 입력함으로 표시" : "입력함으로 표시";
+  return `<li class="mitem${st.k === "done" ? " is-done" : ""}" data-mid="${esc(e.id)}">
+    <div class="mtop"><span class="kindtag ${e.kind}">${kind}</span><span class="mper">${esc(e.label)}<small>${esc(what)}</small></span>${stChip}` +
+    `<button class="btn mdone${st.k === "done" ? "" : " primary"}" type="button" data-mark="${st.k === "done" ? "off" : "on"}"${canMark ? "" : " disabled"}>${act}</button></div>
     <div class="mfields">${fields.join("")}</div>
     <details><summary>사진 ${e.rows.length}장 보기</summary><ul>${photos}</ul></details>
   </li>`;
 }
+/* ---------- "입력함" marks: data/entered.json through /api/entered (issue #13) ----------
+ * A mark says "these photos are in the car log now": { id, unit, photos: [photo record ids], at }.
+ * An entry's state comes from its photos, whichever unit they were marked in: all marked = 입력함,
+ * some = 일부 입력함, none = 입력 전. So changing the unit keeps what was marked, and a group that gained
+ * a photo after it was marked shows 일부 입력함. Turning an entry off takes its photos out of every mark.
+ * Saving follows records.json (issue #11): rev check, 409 -> read the latest file and put this window's
+ * added, changed and removed marks back on top, 403 -> a window of an earlier run, which must not save.
+ */
+const marks = { list: [], rev: null, base: "[]", state: "none", error: null, stale: false };
+const MARKS_STALE = "이 창은 지난 실행에서 열린 창이라 저장할 수 없습니다. 새로 열린 창을 쓰고 이 창은 닫아 주세요";
+const marksChanged = () => marks.base !== JSON.stringify(marks.list);
+const cleanMarks = list => (Array.isArray(list) ? list : []).filter(m => m && typeof m.id === "string" && Array.isArray(m.photos));
+async function loadMarks() {
+  if (marks.state === "loading" || marks.stale || marksChanged()) return;
+  marks.state = "loading";
+  try {
+    const d = await api("/api/entered");
+    if (d.error) throw new Error(d.message || d.error);
+    marks.list = cleanMarks(d.marks);
+    marks.rev = isRev(d.rev) ? d.rev : 0;
+    marks.base = JSON.stringify(marks.list);
+    marks.state = "ready"; marks.error = null;
+  } catch (e) {
+    marks.state = "failed";
+    marks.error = "입력함 표시를 읽지 못했습니다: " + String(e && e.message || e);
+  }
+  scheduleRender();
+}
+function markedPhotos() {
+  const out = new Set();
+  for (const m of marks.list) for (const p of m.photos) out.add(p);
+  return out;
+}
+function entryState(e, marked) {
+  const n = e.rows.filter(r => marked.has(r.id)).length;
+  return { n, of: e.rows.length, k: n === e.rows.length ? "done" : n ? "part" : "todo" };
+}
+function setEntryMark(e, on) {
+  const ids = new Set(e.rows.map(r => r.id));
+  if (on) {
+    const m = { id: e.id, unit: e.unit, photos: [...ids], at: new Date().toISOString() };
+    const i = marks.list.findIndex(x => x.id === e.id);
+    if (i >= 0) marks.list[i] = m; else marks.list.push(m);
+  } else {
+    marks.list = marks.list
+      .map(m => (m.photos.some(p => ids.has(p)) ? { ...m, photos: m.photos.filter(p => !ids.has(p)) } : m))
+      .filter(m => m.photos.length);
+  }
+  saveMarks();
+  render();
+}
+/* Another window saved first (409): the latest file, with what this window added, changed or removed on top */
+async function mergeMarks() {
+  const d = await api("/api/entered");
+  if (!d || d.error || !Array.isArray(d.marks)) throw new Error("최신 입력함 표시를 읽지 못했습니다");
+  const base = new Map(JSON.parse(marks.base).map(m => [m.id, JSON.stringify(m)]));
+  const here = new Set(marks.list.map(m => m.id));
+  const out = new Map(cleanMarks(d.marks).map(m => [m.id, m]));
+  for (const id of base.keys()) if (!here.has(id)) out.delete(id);
+  for (const m of marks.list) if (base.get(m.id) !== JSON.stringify(m)) out.set(m.id, m);
+  marks.list = [...out.values()];
+  marks.rev = isRev(d.rev) ? d.rev : 0;
+  marks.base = JSON.stringify(cleanMarks(d.marks));
+}
+let marksChain = Promise.resolve();
+function saveMarks() {
+  marksChain = marksChain.then(async () => {
+    if (marks.stale) throw new Error(MARKS_STALE);
+    let merges = 0;
+    for (;;) {
+      const sent = JSON.stringify(marks.list);
+      let r;
+      try { r = await api("/api/entered", { method: "POST", body: JSON.stringify({ rev: isRev(marks.rev) ? marks.rev : 0, marks: marks.list }) }); }
+      catch (e) {
+        const p = await api("/api/ping").catch(() => null);   // as for records: tell a refused token from a server that is gone
+        if (!p || p.error !== "forbidden") throw e;
+        r = p;
+      }
+      if (!r.error) {
+        marks.rev = r.rev;
+        marks.base = sent;
+        marks.error = null;
+        if (merges) toast("다른 창에서 먼저 저장한 입력함 표시를 불러와 합쳤습니다.");
+        return;
+      }
+      if (r.error === "conflict" && merges < 3) { merges++; await mergeMarks(); continue; }
+      if (r.error === "forbidden") { marks.stale = true; throw new Error(MARKS_STALE); }
+      if (r.error === "conflict") throw new Error("다른 창이 잇달아 저장하고 있어 합치지 못했습니다. 다른 창을 닫은 뒤 다시 표시해 주세요");
+      throw new Error(r.message || r.error);
+    }
+  }).catch(e => {
+    marks.error = marks.stale ? null : "입력함 표시를 저장하지 못했습니다: " + String(e && e.message || e);
+  }).finally(scheduleRender);
+}
+
+let missShown = [];
 function missAvailable() { return desk.state === "local" && carlog.rows.length > 0 && !showExamples; }
 function renderMissing(J) {
   const btn = $("#missbtn"), box = $("#miss");
   if (!missAvailable()) { btn.hidden = true; box.hidden = true; return; }
+  if (marks.state === "none") loadMarks();
   const M = missingEntries((J || joinedItems()).items, missUnit);
+  const marked = markedPhotos();
+  const st = new Map(M.entries.map(e => [e.id, entryState(e, marked)]));
+  const nDone = M.entries.filter(e => st.get(e.id).k === "done").length, nPart = M.entries.filter(e => st.get(e.id).k === "part").length;
   btn.hidden = false;
   btn.setAttribute("aria-pressed", String(missOpen));
-  btn.textContent = `차계부에 빠진 기록 ${fmtNum(M.entries.length, 0)}건`;
+  btn.textContent = `차계부에 빠진 기록 ${fmtNum(M.entries.length - nDone, 0)}건`;
   box.hidden = !missOpen;
+  missShown = M.entries;
   if (!missOpen) return;
   document.querySelectorAll("#missunit button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.u === missUnit)));
+  $("#misshide").setAttribute("aria-pressed", String(missHide));
   $("#missnote").textContent = `${carlog.file || "차계부 내보내기"}에 그날 같은 종류의 기록이 없는 사진입니다. 주행은 고른 단위(${MISS_UNITS[missUnit]})로 묶고, 주유는 1장씩 보여 줍니다. 날짜와 총 주행거리는 묶음의 마지막 사진 값입니다.` +
-    (M.skipped ? ` 날짜나 총 주행거리가 없어 뺀 사진이 ${fmtNum(M.skipped, 0)}장 있습니다.` : "");
-  $("#misslist").innerHTML = M.entries.length ? M.entries.map(missItemHtml).join("") : `<li class="mempty">차계부에 빠진 기록이 없습니다.</li>`;
+    (M.skipped ? ` 날짜나 총 주행거리가 없어 뺀 사진이 ${fmtNum(M.skipped, 0)}장 있습니다.` : "") +
+    ` 모두 ${fmtNum(M.entries.length, 0)}건 중 입력함 ${fmtNum(nDone, 0)}건${nPart ? `, 일부 입력함 ${fmtNum(nPart, 0)}건` : ""}입니다. 입력함 표시는 data 폴더의 entered.json에 저장합니다.`;
+  const err = $("#misserr");
+  err.textContent = marks.stale ? `입력함 표시를 저장할 수 없습니다: ${MARKS_STALE}` : marks.error || "";
+  err.hidden = !err.textContent;
+  const list = missHide ? M.entries.filter(e => st.get(e.id).k !== "done") : M.entries;
+  $("#misslist").innerHTML = list.length ? list.map(e => missItemHtml(e, st.get(e.id))).join("")
+    : `<li class="mempty">${M.entries.length ? "모두 입력함으로 표시했습니다." : "차계부에 빠진 기록이 없습니다."}</li>`;
 }
 function copyValue(btn, text) {
   const fallback = () => {
@@ -2616,6 +2736,7 @@ $("#dups").addEventListener("click", () => { showDups = !showDups; render(); });
 $("#joincar").addEventListener("click", () => { joinCar = !joinCar; saveSettings(); render(); });
 $("#missbtn").addEventListener("click", () => {
   missOpen = !missOpen;
+  if (missOpen && marks.state === "ready") loadMarks();   // pick up what another window marked (skipped while this one has unsaved marks)
   render();
   if (missOpen) $("#miss").scrollIntoView({ block: "start", behavior: "smooth" });
 });
@@ -2629,8 +2750,16 @@ $("#missunit").addEventListener("click", e => {
 });
 $("#misslist").addEventListener("click", e => {
   const b = e.target.closest("button.mcopy");
-  if (b) copyValue(b, b.dataset.copy);
+  if (b) { copyValue(b, b.dataset.copy); return; }
+  const d = e.target.closest("button.mdone");
+  if (!d) return;
+  const id = d.closest(".mitem").dataset.mid;
+  const entry = missShown.find(x => x.id === id);
+  if (entry) setEntryMark(entry, d.dataset.mark === "on");
+  const again = document.querySelector(`#misslist .mitem[data-mid="${CSS.escape(id)}"] button.mdone`);
+  if (again) again.focus({ preventScroll: true });
 });
+$("#misshide").addEventListener("click", () => { missHide = !missHide; saveSettings(); render(); });
 $("#exclose").addEventListener("click", () => { showExamples = false; openDetails.clear(); render(); save(); });
 
 let clearArmed = 0;

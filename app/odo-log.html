@@ -594,9 +594,10 @@ footer p { margin: 0 0 4px; }
 
 /* ---------- constants ---------- */
 const KEY = "odolog.v1";
-/* Record format v2 (docs/data-format.md): every row also says which vehicle, energy and quantity unit it is for.
-   v1 rows get the defaults when they are loaded; saving always writes v2. */
-const FORMAT_VERSION = 2;
+/* Record format v3 (docs/data-format.md). Since v2 every row also says which vehicle, energy and quantity unit it is for;
+   v3 names the dashboard efficiency "efficiency" (v2 "fuel") and the fill-up amount "quantity" (v2 "liters").
+   v1 and v2 rows are converted when they are loaded; saving always writes v3. */
+const FORMAT_VERSION = 3;
 const ENERGY_TYPES = ["gasoline", "diesel", "lpg", "electric", "hydrogen", "hybrid"];
 const UNITS = ["L", "kWh", "kg"];
 const ROW_DEFAULTS = { vehicle_id: "default", energy_type: "gasoline", unit: "L" };
@@ -606,6 +607,11 @@ const KIND = {
   trip: { t: "구간", long: "구간 기록", dist: "구간 주행거리" },
   fuel: { t: "주유", long: "주유 기록", dist: "누적 거리" },
 };
+/* Rows of kinds this version does not show (added by later versions) and top-level fields it does not know
+   are kept as the file last read has them and written back unchanged with every save; 모두 지우기 leaves them. */
+const passKind = r => typeof r.kind === "string" && r.kind !== "trip" && r.kind !== "fuel";
+const KNOWN_TOP = new Set(["version", "rev", "savedAt", "rows", "importedSources", "dismissedExamples", "savedIds"]);
+let passRows = [], passTop = {};
 const STATUS = {
   inspecting: { t: "확인 중", k: "muted" },
   queued: { t: "대기", k: "muted" },
@@ -635,26 +641,26 @@ const IMG_RE = /\.(jpe?g|png|webp|gif|heic|heif)$/i;
 /* Example rows shown only until the first upload. Values match the synthetic images in samples/ (not real records). */
 const EX_DEVICE = { make: "Odometer Photo Log sample", model: "Synthetic image", software: "", offset: "+09:00", lat: null, lng: null };
 const EXAMPLES = [
-  { n: 1, kind: "trip", dist: 22.0, odo: 12508, fuel: 11.3, time: "00:54", range: 295 },
-  { n: 2, kind: "trip", dist: 92.9, odo: 12579, fuel: 15.5, time: "02:01", range: 229 },
-  { n: 3, kind: "trip", dist: 36.0, odo: 12615, fuel: 13.0, time: "01:21", range: 177 },
-  { n: 4, kind: "trip", dist: 35.7, odo: 12651, fuel: 15.2, time: "00:47", range: 139 },
-  { n: 5, kind: "trip", dist: 14.5, odo: 12501, fuel: 10.3, time: "00:40", range: 304 },
+  { n: 1, kind: "trip", dist: 22.0, odo: 12508, efficiency: 11.3, time: "00:54", range: 295 },
+  { n: 2, kind: "trip", dist: 92.9, odo: 12579, efficiency: 15.5, time: "02:01", range: 229 },
+  { n: 3, kind: "trip", dist: 36.0, odo: 12615, efficiency: 13.0, time: "01:21", range: 177 },
+  { n: 4, kind: "trip", dist: 35.7, odo: 12651, efficiency: 15.2, time: "00:47", range: 139 },
+  { n: 5, kind: "trip", dist: 14.5, odo: 12501, efficiency: 10.3, time: "00:40", range: 304 },
 ].map(e => ({
   id: "ex" + e.n, example: true, name: `예시 사진 ${e.n}.jpg`, type: "image/jpeg", size: null, lastModified: null,
-  date: null, dateSource: "none", exif: null, kind: e.kind, screen: "주행 정보", dist: e.dist, odo: e.odo, fuel: e.fuel,
+  date: null, dateSource: "none", exif: null, kind: e.kind, screen: "주행 정보", dist: e.dist, odo: e.odo, efficiency: e.efficiency,
   time: e.time, range: e.range, conf: "high", note: "", status: "example", thumb: null, w: 1280, h: 720, ...ROW_DEFAULTS,
 })).concat([
   {
     id: "ex6", example: true, name: "sample_01_trip.jpg", type: "image/jpeg", size: 45323, lastModified: null,
     date: "2026-01-05 08:31:10", dateSource: "exif", exif: { ...EX_DEVICE, dateOriginal: "2026-01-05 08:31:10", width: 1280, height: 720 },
-    kind: "trip", screen: "주행 정보", dist: 48.3, odo: 12345, fuel: 14.2, time: "01:12", range: 512,
+    kind: "trip", screen: "주행 정보", dist: 48.3, odo: 12345, efficiency: 14.2, time: "01:12", range: 512,
     conf: "high", note: "", status: "example", thumb: null, w: 1280, h: 720, ...ROW_DEFAULTS,
   },
   {
     id: "ex7", example: true, name: "sample_03_total.jpg", type: "image/jpeg", size: 45593, lastModified: null,
     date: "2026-01-07 19:10:05", dateSource: "exif", exif: { ...EX_DEVICE, dateOriginal: "2026-01-07 19:10:05", width: 1280, height: 720 },
-    kind: "fuel", screen: "누적 정보", dist: 412.6, odo: 12418, fuel: 13.5, time: "09:41", range: 605,
+    kind: "fuel", screen: "누적 정보", dist: 412.6, odo: 12418, efficiency: 13.5, time: "09:41", range: 605,
     conf: "high", note: "", status: "example", thumb: null, w: 1280, h: 720, ...ROW_DEFAULTS,
   },
 ]);
@@ -1046,6 +1052,11 @@ function migrate(r) {
   if (r.dist === undefined) r.dist = r.trip ?? null;
   delete r.trip;
   if (r.kind === undefined) r.kind = /누적/.test(r.note || "") ? "fuel" : "trip";
+  // v2 -> v3: fuel is efficiency and liters is quantity; a row that has both (a v3 row an older window edited) keeps the new name
+  if (r.efficiency === undefined && r.fuel !== undefined) r.efficiency = r.fuel;
+  delete r.fuel;
+  if (r.quantity === undefined && r.liters !== undefined) r.quantity = r.liters;
+  delete r.liters;
   // v1 -> v2: vehicle, energy and unit (only one vehicle and gasoline existed before v2)
   if (typeof r.vehicle_id !== "string" || !r.vehicle_id) r.vehicle_id = ROW_DEFAULTS.vehicle_id;
   if (!ENERGY_TYPES.includes(r.energy_type)) r.energy_type = ROW_DEFAULTS.energy_type;
@@ -1053,12 +1064,23 @@ function migrate(r) {
   if (r.status === "reading" || r.status === "queued" || r.status === "inspecting") { r.status = "stopped"; r.note = "판독이 끝나기 전에 창이 닫혔습니다"; }
   return r;
 }
+/* Rows read from the file or the browser copy: those of kinds shown here, converted, and the rest, kept as they are */
+function splitRows(list) {
+  const shown = [], pass = [];
+  for (const r of list) if (r && typeof r.id === "string") (passKind(r) ? pass : shown).push(r);
+  return { shown: shown.map(migrate), pass };
+}
+function takeTop(d) {
+  passTop = {};
+  for (const k of Object.keys(d)) if (!KNOWN_TOP.has(k)) passTop[k] = d[k];
+}
 function load() {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const d = JSON.parse(raw);
-      if (Array.isArray(d.rows)) rows = d.rows.filter(r => r && typeof r.id === "string").map(migrate);
+      if (Array.isArray(d.rows)) { const s = splitRows(d.rows); rows = s.shown; passRows = s.pass; }
+      takeTop(d);
       if (Array.isArray(d.importedSources)) importedSources = new Set(d.importedSources);
       if (Array.isArray(d.savedIds)) sync.saved = new Set(d.savedIds);
       showExamples = !d.dismissedExamples && rows.length === 0;
@@ -1082,10 +1104,12 @@ const isRev = v => Number.isInteger(v) && v >= 0;
    one that was in the file before and is gone now was deleted in another window, so it stays deleted. */
 function mergeLoaded(d) {
   if (!d || typeof d !== "object" || !Array.isArray(d.rows)) return false;   // not read: see readBeforeFirstSave (#15)
-  const fileRows = d.rows.filter(r => r && typeof r.id === "string").map(migrate);
+  const { shown: fileRows, pass } = splitRows(d.rows);
+  passRows = pass;
+  takeTop(d);
   const ids = new Set(fileRows.map(r => r.id));
   // no records.json yet (new data folder): every row of the browser copy comes back, as before
-  const known = isRev(d.rev) || fileRows.length ? sync.saved : null;
+  const known = isRev(d.rev) || fileRows.length || pass.length ? sync.saved : null;
   rows = fileRows.concat(rows.filter(r => !ids.has(r.id) && !(known && known.has(r.id))));
   sync.base = JSON.stringify({ rows: fileRows });
   sync.saved = ids;
@@ -1121,7 +1145,8 @@ async function readBeforeFirstSave() {
   return mergeLatest(d);
 }
 function snapshot() {
-  return { version: FORMAT_VERSION, rows, importedSources: [...importedSources], dismissedExamples: !showExamples };
+  return { ...passTop, version: FORMAT_VERSION, rows: passRows.length ? rows.concat(passRows) : rows,
+    importedSources: [...importedSources], dismissedExamples: !showExamples };
 }
 /* This browser's copy. savedIds (browser copy only, never in records.json) says which rows were already in the file. */
 function storeLocal(data) {
@@ -1146,7 +1171,7 @@ const busyRow = r => r.status === "reading" || r.status === "queued" || r.status
 function localChanges(baseJson = sync.base) {
   const base = new Map();
   if (baseJson) {
-    try { for (const r of JSON.parse(baseJson).rows || []) if (r && typeof r.id === "string") base.set(r.id, JSON.stringify(r)); } catch (_) {}
+    try { for (const r of JSON.parse(baseJson).rows || []) if (r && typeof r.id === "string" && !passKind(r)) base.set(r.id, JSON.stringify(r)); } catch (_) {}
   }
   const here = new Set(rows.map(r => r.id));
   const edited = rows.filter(r => base.get(r.id) !== JSON.stringify(r));
@@ -1164,7 +1189,9 @@ async function mergeLatest(d) {
   const { changed, deleted, edited } = localChanges();
   const mine = new Map(changed.map(r => [r.id, r]));
   const live = new Map(rows.map(r => [r.id, r]));
-  const latest = d.rows.filter(r => r && typeof r.id === "string").map(migrate);
+  const { shown: latest, pass } = splitRows(d.rows);
+  passRows = pass;
+  takeTop(d);
   sync.rev = isRev(d.rev) ? d.rev : 0;
   sync.saved = new Set(latest.map(r => r.id));
   const merged = [], fileState = [];   // fileState: the latest file, as the objects this window now holds
@@ -1225,7 +1252,7 @@ function writeLocalRecords() {
         sync.saved = sentIds;
         desk.savedAt = new Date();
         desk.error = null;
-        if (notice !== null) { clearSaved(notice, r.backup, data.rows.length); return; }
+        if (notice !== null) { clearSaved(notice, r.backup, data.rows.filter(x => !passKind(x)).length); return; }
         if (merges) toast(reapplied
           ? `다른 창에서 먼저 저장한 기록을 불러와 합쳤습니다. 이 창에서 바꾼 ${reapplied}건을 다시 적용해 저장했습니다.`
           : "다른 창에서 먼저 저장한 기록을 불러왔습니다.");
@@ -1441,10 +1468,10 @@ function memoText(km, eff, mins) {
     mins != null ? `주행시간 ${pad(Math.floor(mins / 60))}:${pad(mins % 60)}` : "주행시간 -",
   ].join(" / ");
 }
-function photoMemo(r) { return memoText(toNum(r.dist), toNum(r.fuel), hmMinutes(r.time)); }
+function photoMemo(r) { return memoText(toNum(r.dist), toNum(r.efficiency), hmMinutes(r.time)); }
 function groupMemo(list) {
   const km = list.reduce((a, r) => a + (toNum(r.dist) || 0), 0);
-  const w = list.map(r => [toNum(r.dist), toNum(r.fuel)]).filter(([k, e]) => k && e);
+  const w = list.map(r => [toNum(r.dist), toNum(r.efficiency)]).filter(([k, e]) => k && e);
   const eff = w.length ? w.reduce((a, [k]) => a + k, 0) / w.reduce((a, [k, e]) => a + k / e, 0) : null;
   const ms = list.map(r => hmMinutes(r.time)).filter(m => m != null);
   return memoText(km, eff, ms.length ? ms.reduce((a, m) => a + m, 0) : null);
@@ -1745,7 +1772,7 @@ function dupKey(r) {
 }
 const CONF_RANK = { high: 2, medium: 1, low: 0 };
 function readQuality(r) {
-  const missing = ["dist", "odo", "fuel", "time", "range"].filter(f => r[f] == null).length;
+  const missing = ["dist", "odo", "efficiency", "time", "range"].filter(f => r[f] == null).length;
   return [-missing, CONF_RANK[r.conf] ?? 0, r.status === "done" || r.status === "edited" ? 1 : 0, r.note ? 0 : 1];
 }
 /* Sharpness: variance of the Laplacian on a grayscale copy; crisp edges score high, blur and glare low */
@@ -1888,7 +1915,7 @@ function kindCell(r) {
 function inputHtml(r, f, cls, extra) {
   const ro = r.example ? " readonly tabindex=\"-1\"" : "";
   let v = "";
-  if (f === "dist" || f === "fuel") v = r[f] == null ? "" : r[f].toFixed(1);
+  if (f === "dist" || f === "efficiency") v = r[f] == null ? "" : r[f].toFixed(1);
   else if (f === "odo") v = r.odo == null ? "" : String(r.odo);
   else if (f === "time") v = r.time || "";
   return `<input class="f-input${cls}" id="f-${esc(r.id)}-${f}" data-f="${f}" autocomplete="off" value="${esc(v)}"${extra}${ro}>`;
@@ -1912,7 +1939,7 @@ function rowHtml(r, d, joinInfo) {
     <td class="c-kind" data-label="종류">${kindCell(r)}</td>
     <td class="c-dist num" data-label="${esc(distLabel)}">${inputHtml(r, "dist", "", ` inputmode="decimal" aria-label="${esc(distLabel)} (km)"`)}<span class="u">km</span></td>
     <td class="c-odo num" data-label="총 주행거리">${inputHtml(r, "odo", " odo", ` inputmode="numeric" maxlength="7" style="--n:${odoN}" aria-label="총 주행거리 (km)"`)}<span class="u">km</span></td>
-    <td class="c-fuel num" data-label="연비">${inputHtml(r, "fuel", "", ' inputmode="decimal" aria-label="연비 (km/L)"')}<span class="u">km/L</span></td>
+    <td class="c-fuel num" data-label="연비">${inputHtml(r, "efficiency", "", ' inputmode="decimal" aria-label="연비 (km/L)"')}<span class="u">km/L</span></td>
     <td class="c-time num" data-label="주행시간">${inputHtml(r, "time", "", ' inputmode="numeric" placeholder="00:00" aria-label="주행시간"')}</td>
     <td class="c-diff num" data-label="직전 대비" id="d-${esc(r.id)}">${r.dupOf ? `<span class="diff same">같은 값</span>` : diffHtml(d)}</td>
     <td class="c-stat" data-label="상태">${r.dupOf
@@ -1956,7 +1983,7 @@ function detailsHtml(r) {
 }
 /* Fuel-up details that the photo cannot show; they go to the '주유(충전)' sheet */
 function fuelLiters(r) {
-  if (r.liters != null) return r.liters;
+  if (r.quantity != null) return r.quantity;
   return r.cost > 0 && r.price > 0 ? r.cost / r.price : null;
 }
 function fuelFields(r) {
@@ -1966,14 +1993,14 @@ function fuelFields(r) {
   // 구간거리 as the car-log app computes it: odometer gap to the previous fill-up record
   const seg = diffs().get(r.id);
   const eff = liters > 0 && seg > 0 ? seg / liters : null;
-  const auto = r.liters == null && liters ? `자동 ${liters.toFixed(2)}` : "";
+  const auto = r.quantity == null && liters ? `자동 ${liters.toFixed(2)}` : "";
   const inp = (f, label, unit, mode, val, ph) =>
     `<div><dt><label for="f-${id}-${f}">${label}</label></dt><dd><input class="fin" id="f-${id}-${f}" data-f="${f}" inputmode="${mode}" autocomplete="off" value="${esc(val ?? "")}"${ph ? ` placeholder="${esc(ph)}"` : ""}>${unit ? `<span class="u">${unit}</span>` : ""}</dd></div>`;
   return `<div class="fuelhead">주유 정보 <span class="u">엑셀의 주유(충전) 시트에 들어갑니다. 비워 두면 빈 칸으로 저장됩니다.</span></div>
     <div><dt><label for="f-${id}-fillType">구분</label></dt><dd><select class="fin" id="f-${id}-fillType" data-f="fillType"><option${r.fillType !== "부분주유" ? " selected" : ""}>가득주유</option><option${r.fillType === "부분주유" ? " selected" : ""}>부분주유</option></select></dd></div>
     ${inp("cost", "금액", "원", "numeric", r.cost)}
     ${inp("price", "단가", "원/L", "numeric", r.price)}
-    ${inp("liters", "주유량", "L", "decimal", r.liters, auto)}
+    ${inp("quantity", "주유량", "L", "decimal", r.quantity, auto)}
     ${inp("gauge", "연료게이지", "%", "numeric", r.gauge, r.fillType === "부분주유" ? "" : "100")}
     ${inp("place", "장소명", "", "text", r.place)}
     <div><dt>구간거리</dt><dd>${seg > 0 ? `${fmtNum(seg, 0)} km <span class="u">직전 주유와의 누적주행거리 차이</span>`
@@ -2007,8 +2034,8 @@ function summaryHtml(list) {
       stat("주행시간 합계", mins ? `${Math.floor(mins / 60)}:${pad(mins % 60)}` : "—", mins ? "시간" : "");
   }
   if (view === "fuel") {
-    const both = list.filter(r => r.dist != null && r.fuel > 0);
-    const km = both.reduce((a, r) => a + r.dist, 0), liters = both.reduce((a, r) => a + r.dist / r.fuel, 0);
+    const both = list.filter(r => r.dist != null && r.efficiency > 0);
+    const km = both.reduce((a, r) => a + r.dist, 0), liters = both.reduce((a, r) => a + r.dist / r.efficiency, 0);
     return stat("주유 기록", list.length, "건") + periodStat +
       stat("평균 연비", liters ? fmtNum(km / liters, 1) : "—", liters ? "km/L · 누적 거리 기준" : "") + odoStat;
   }
@@ -2345,7 +2372,7 @@ function apply(row, r) {
   row.kind = kindFromScreen(row.screen);
   row.dist = toNum(r.distance_km ?? r.trip_km);
   row.odo = toInt(r.odometer_km);
-  row.fuel = toNum(r.fuel_economy_kmpl);
+  row.efficiency = toNum(r.fuel_economy_kmpl);
   row.time = toTime(r.drive_time);
   row.range = toInt(r.range_km);
   row.conf = CONF[r.confidence] ? r.confidence : null;
@@ -2436,7 +2463,7 @@ async function addFiles(list, extraSources) {
     const row = {
       id: uid(), key: it.key, name: f.name, from: it.from || null, size: f.size, type: f.type || guessType(f.name),
       lastModified: f.lastModified || null, date: null, dateSource: "none", exif: null, kind: null, screen: null,
-      dist: null, odo: null, fuel: null, time: null, range: null, conf: null, note: "", status: "inspecting", thumb: null, w: null, h: null,
+      dist: null, odo: null, efficiency: null, time: null, range: null, conf: null, note: "", status: "inspecting", thumb: null, w: null, h: null,
       ...ROW_DEFAULTS,
     };
     rows.push(row);
@@ -2504,7 +2531,7 @@ function tableData() {
     r.dist == null ? "" : r.dist.toFixed(1),
     r.odo == null ? "" : String(r.odo),
     d.get(r.id) == null ? "" : String(d.get(r.id)),
-    r.fuel == null ? "" : r.fuel.toFixed(1),
+    r.efficiency == null ? "" : r.efficiency.toFixed(1),
     r.time || "",
     r.range == null ? "" : String(r.range),
     hasLoc(r) ? r.exif.lat.toFixed(6) : "",
@@ -2544,9 +2571,9 @@ $("#xlsx").addEventListener("click", async () => {
   const b = $("#xlsx");
   const list = sortRows(rows).filter(r => !r.dupOf && (r.kind === "trip" || r.kind === "fuel"));
   const payload = list.map(r => ({
-    kind: r.kind, date: r.date, odo: r.odo, dist: r.dist, fuel: r.fuel, time: r.time, range: r.range,
+    kind: r.kind, date: r.date, odo: r.odo, dist: r.dist, efficiency: r.efficiency, time: r.time, range: r.range,
     name: r.from ? `${r.from}/${r.name}` : r.name,
-    fillType: r.fillType || null, cost: r.cost ?? null, price: r.price ?? null, liters: r.liters ?? null, gauge: r.gauge ?? null, place: r.place || "",
+    fillType: r.fillType || null, cost: r.cost ?? null, price: r.price ?? null, quantity: r.quantity ?? null, gauge: r.gauge ?? null, place: r.place || "",
     vehicle_id: r.vehicle_id || ROW_DEFAULTS.vehicle_id, energy_type: r.energy_type || ROW_DEFAULTS.energy_type, unit: r.unit || ROW_DEFAULTS.unit,
   }));
   b.disabled = true; b.textContent = "저장하는 중…";
@@ -2615,7 +2642,7 @@ tbody.addEventListener("input", e => {
     if (clean !== el.value) el.value = clean;
     el.style.setProperty("--n", Math.max(clean.length || 6, 1));
     r.odo = clean ? +clean : null;
-  } else if (f === "dist" || f === "fuel") {
+  } else if (f === "dist" || f === "efficiency") {
     r[f] = toNum(el.value);
   }
   renderLight();
@@ -2625,12 +2652,12 @@ tbody.addEventListener("change", e => {
   const r = rowOf(el);
   if (!r || r.example) return;
   const f = el.dataset.f;
-  const before = JSON.stringify([r.dist, r.odo, r.fuel, r.time, r.kind]);
-  if (f === "dist" || f === "fuel") r[f] = toNum(el.value);
+  const before = JSON.stringify([r.dist, r.odo, r.efficiency, r.time, r.kind]);
+  if (f === "dist" || f === "efficiency") r[f] = toNum(el.value);
   else if (f === "odo") r.odo = toInt(el.value);
   else if (f === "time") r.time = el.value.trim() ? (toTime(el.value) || r.time) : null;
   else if (f === "kind") r.kind = el.value === "fuel" ? "fuel" : "trip";
-  else if (f === "cost" || f === "price" || f === "liters" || f === "gauge") { const n = toNum(el.value); r[f] = n != null && n >= 0 ? n : null; }
+  else if (f === "cost" || f === "price" || f === "quantity" || f === "gauge") { const n = toNum(el.value); r[f] = n != null && n >= 0 ? n : null; }
   else if (f === "place") r.place = el.value.trim().slice(0, 80);
   else if (f === "fillType") r.fillType = el.value === "부분주유" ? "부분주유" : "가득주유";
   else if (f === "date") {
@@ -2638,7 +2665,7 @@ tbody.addEventListener("change", e => {
     if (v) { r.date = v.replace("T", " ") + (v.length === 16 ? ":00" : ""); r.dateSource = "manual"; r.dateNoTime = false; }
     else { r.date = null; r.dateSource = "none"; }
   }
-  if (JSON.stringify([r.dist, r.odo, r.fuel, r.time, r.kind]) !== before && r.status !== "reading" && r.status !== "queued") {
+  if (JSON.stringify([r.dist, r.odo, r.efficiency, r.time, r.kind]) !== before && r.status !== "reading" && r.status !== "queued") {
     r.status = "edited";
     r.note = "";
   }
@@ -2701,7 +2728,7 @@ function showView() {
     kv("종류", r.kind ? KIND[r.kind].long : "—") +
     kv(r.kind ? KIND[r.kind].dist : "거리", r.dist != null ? `${r.dist.toFixed(1)} km` : "—") +
     kv("총 주행거리", r.odo != null ? `${fmtNum(r.odo, 0)} km` : "—") +
-    kv("연비", r.fuel != null ? `${r.fuel.toFixed(1)} km/L` : "—") +
+    kv("연비", r.efficiency != null ? `${r.efficiency.toFixed(1)} km/L` : "—") +
     kv("주행시간", esc(r.time || "—")) +
     kv("상태", esc((STATUS[r.status] || STATUS.manual).t));
   $("#vprev").disabled = viewIdx <= 0;

@@ -1,16 +1,20 @@
 # 데이터 형식
 
-## records.json (기록 형식 v2)
+## records.json (기록 형식 v3)
 
 화면이 자동 저장하는 사진 기록입니다. `data/records.json`에 있습니다.
 
 ```json
-{ "version": 2, "rev": 12, "rows": [ { ... }, ... ], "importedSources": [...], "dismissedExamples": true }
+{ "version": 3, "rev": 12, "rows": [ { ... }, ... ], "importedSources": [...], "dismissedExamples": true }
 ```
 
-- **`version`:** 기록 형식 버전. 지금은 `2`입니다.
-- **`rev`:** 저장 번호. 저장할 때마다 서버가 1씩 올립니다. 창이 마지막으로 읽거나 저장한 번호와 파일의 번호가 다르면(다른 창이 먼저 저장함) 서버가 저장을 거절하고, 창은 최신 기록을 불러와 이 창에서 바꾼 행만 다시 적용해 저장합니다. `rev`가 없는 파일은 0으로 봅니다. 행 형식은 그대로라 형식 버전은 v2입니다.
-- **v1 기록:** 불러올 때 아래 새 칸에 기본값을 채우고, 다음 저장부터 v2로 씁니다. 바꾸기 직전 파일은 그 실행에서 한 번 `records.prev.json`으로 남습니다.
+- **`version`:** 기록 형식 버전. 지금은 `3`입니다.
+- **`rev`:** 저장 번호. 저장할 때마다 서버가 1씩 올립니다. 창이 마지막으로 읽거나 저장한 번호와 파일의 번호가 다르면(다른 창이 먼저 저장함) 서버가 저장을 거절하고, 창은 최신 기록을 불러와 이 창에서 바꾼 행만 다시 적용해 저장합니다. `rev`가 없는 파일은 0으로 봅니다.
+- **v1·v2 기록:** 불러올 때 v3로 바꾸고(아래 표), 다음 저장부터 v3로 씁니다.
+  - 바꾸기 직전 파일은 그 실행에서 한 번 `records.prev.json`으로 남습니다.
+  - 형식이 바뀌는 첫 저장에서는 `백업/v2_records_<날짜_시각>_<N>건.json`도 남깁니다. 백업 폴더는 최근 10개만 남기고 지우지만, 지우는 대상은 `records_`로 시작하는 파일뿐이라 이 사본은 직접 지울 때까지 남습니다.
+- **판 확인:** 저장 요청의 `version`이 파일의 `version`보다 낮으면 서버가 저장하지 않습니다(409 `old_version`, 한글 안내 포함). 서버가 모르는 더 높은 `version`도 저장하지 않습니다(400 `bad_version`). 저장 요청에 `version`이 없으면 2로, 파일에 없으면 1로 봅니다. 판 확인은 `rev` 확인보다 먼저 합니다.
+- **넘겨주기:** 이 판이 보여 주지 않는 종류(`trip`·`fuel` 밖)의 행과 모르는 최상위 칸은 화면에 나오지 않고, 마지막으로 읽은 파일 값 그대로 다시 씁니다. 뒤의 판이 더한 내용을 앞의 판이 지우지 않게 하려는 것입니다. **모두 지우기**도 화면의 `trip`·`fuel` 행만 지우고, 넘긴 행은 남깁니다.
 - **한 줄 = 사진 한 장:** 사진 원본은 넣지 않습니다. 작은 썸네일(data URL)과 `미리보기/`의 축소 사진 파일 이름만 넣습니다.
 - **EXIF:** 사진의 촬영 시각, 기기, **GPS 좌표**를 담습니다. 이 파일을 다른 사람과 나누거나 저장소에 올리지 마세요.
 
@@ -22,30 +26,54 @@
 | `date`, `dateSource` | 촬영 일시와 그 출처 | `exif`, `exif-mod`(EXIF 저장 시각), `name`(파일명), `file`(파일 수정일), `manual`, `none` |
 | `odo` | 총 주행거리 | km |
 | `dist` | 계기판 화면의 거리 | km |
-| `fuel` | 계기판 화면의 연비 | km/L (이름과 달리 연료량이 아니라 효율) |
+| `efficiency` | 계기판 화면의 연비 | km/L |
 | `time`, `range` | 주행 시간, 주행가능거리 | `"HH:MM"`, km |
-| `cost`, `price`, `liters` | 주유 금액, 단가, 양 | 원, 원/`unit`, `unit` |
+| `cost`, `price`, `quantity` | 주유 금액, 단가, 양 | 원, 원/`unit`, `unit` |
 | `fillType`, `gauge`, `place` | 가득·부분 주유, 연료게이지, 장소명 | |
+| `vehicle_id` | 어느 차의 기록인지 | 아무 글자. v1 기록은 `"default"` |
+| `energy_type` | 에너지 종류 | `gasoline`, `diesel`, `lpg`, `electric`, `hydrogen`, `hybrid`. v1 기록은 `"gasoline"` |
+| `unit` | 양(`quantity`)의 단위 | `L`, `kWh`, `kg`. v1 기록은 `"L"` |
 
-### v2에서 더한 칸
-
-| 칸 | 뜻 | 허용값 | 기본값 (v1 기록) |
-|---|---|---|---|
-| `vehicle_id` | 어느 차의 기록인지 | 아무 글자 | `"default"` |
-| `energy_type` | 에너지 종류 | `gasoline`, `diesel`, `lpg`, `electric`, `hydrogen`, `hybrid` | `"gasoline"` |
-| `unit` | 양(`liters`)의 단위 | `L`, `kWh`, `kg` | `"L"` |
-
-- 허용값이 아닌 값은 불러올 때 기본값으로 바뀝니다.
-- **`liters`는 `unit` 단위의 양입니다.** 이름은 v3에서 바꿀 예정입니다(아래 참고).
+- `vehicle_id`, `energy_type`, `unit`은 v2에서 더한 칸입니다. 허용값이 아닌 값은 불러올 때 기본값으로 바뀝니다.
 - 지금 화면은 모든 기록을 L·km/L로 보여 줍니다. 단위에 따라 화면을 바꾸는 일은 아직 하지 않았습니다.
 - 엑셀·CSV 내보내기에는 **차량**, **에너지 종류**, **단위** 열로 나갑니다.
 
+### v2에서 바뀐 것
+
+| v2 | v3 | 불러올 때 |
+|---|---|---|
+| `"version": 2` | `"version": 3` | 다음 저장부터 3 |
+| `fuel` (연비) | `efficiency` | `efficiency`가 없으면 `fuel` 값을 옮기고 `fuel`은 지웁니다 |
+| `liters` (양) | `quantity` | `quantity`가 없으면 `liters` 값을 옮기고 `liters`는 지웁니다 |
+
+- 두 이름이 다 있으면 새 이름의 값을 씁니다.
+- 옛 이름을 읽는 기한은 두지 않습니다.
+- `kind` 값 `fuel`(주유·충전)과 입력함 표시(`entered.json`)의 이름은 바뀌지 않습니다.
+
+### v3 예시
+
+합성 값입니다.
+
+```json
+{
+  "version": 3, "rev": 4, "savedAt": "2026-03-09T09:30:00.000Z",
+  "rows": [
+    { "id": "t001", "kind": "trip", "date": "2026-03-02 08:10:00", "dateSource": "exif", "odo": 15012, "dist": 23.4,
+      "efficiency": 14.8, "time": "00:41", "range": 512, "vehicle_id": "default", "energy_type": "gasoline", "unit": "L" },
+    { "id": "t002", "kind": "fuel", "date": "2026-03-04 18:20:00", "dateSource": "exif", "odo": 15230, "dist": 601.2,
+      "efficiency": 13.9, "fillType": "가득주유", "cost": 60000, "price": 1650, "quantity": 36.36, "place": "예시 주유소",
+      "vehicle_id": "default", "energy_type": "gasoline", "unit": "L" }
+  ],
+  "importedSources": [], "dismissedExamples": true
+}
+```
+
 ### 앞으로 바꿀 것
 
-v2는 "나중에 되살릴 수 없는 정보(차량, 에너지, 단위)를 지금부터 기록한다"는 원칙으로 칸만 더했습니다. 아래는 계획이고 아직 하지 않았습니다.
+설계는 [design-v3.md](design-v3.md)에 있습니다. 아래는 아직 하지 않았습니다.
 
-- **`kind` 값 늘리기:** 정비, 소모품, 세금·보험, 주차·통행료 같은 종류를 더할 예정입니다. `fuel`은 주유와 충전을 모두 뜻합니다.
-- **칸 이름 바꾸기 (v3):** `liters` → `quantity`, `fuel`(연비) → `efficiency`처럼 바꾸고, 불러올 때 v2를 v3로 옮기는 기능을 함께 넣습니다.
+- **차량 목록(`vehicles`)과 소모품 주기(`intervals`):** 목록이 없는 파일은 행의 `vehicle_id`마다 차량을 만듭니다.
+- **`kind` 값 늘리기:** 정비(`maintenance`), 지출(`expense`). `fuel`은 주유와 충전을 모두 뜻합니다.
 - **차량별 계산:** 지금은 차량 한 대를 전제로 계산합니다. 차량이 여럿이면 아래를 `vehicle_id`별로 나눠야 합니다.
   - 직전 대비 거리(종류별로 앞 기록과의 차이)
   - 엑셀의 구간거리(앞 주유와의 차이)와 구간연비

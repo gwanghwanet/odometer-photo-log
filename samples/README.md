@@ -9,7 +9,7 @@
 | `photos/sample_03_total.jpg` | "누적 정보" (주유 기록). 12,418 km, 2026-01-07 19:10 |
 | `photos/sample_04_trip.jpg` | "주행 정보". 12,470 km, 2026-01-12 08:20 |
 | `carlog/sample_carlog.xlsx` | 차계부 내보내기(예: 마카롱)와 같은 시트 구성의 가짜 차계부 |
-| `records.sample.json` | 위 이미지 4장을 읽은 결과를 담은 기록 파일 (기록 형식 v2, 차량 `default`, `gasoline`, `L`). 썸네일·미리보기는 없음 |
+| `records.sample.json` | 위 이미지 4장을 읽은 결과를 담은 기록 파일 (기록 형식 v3, 차량 `default`, `gasoline`, `L`). 썸네일·미리보기는 없음 |
 
 - **사진:** 사진이 아니라 그린 이미지입니다. 왼쪽 아래에 "SAMPLE · 합성 이미지"라고 적혀 있습니다.
 - **EXIF:** 촬영 시각과 위치는 일부러 넣은 가짜 값입니다. 위치는 모두 서울시청(공공장소) 좌표입니다. 기기 정보는 "Odometer Photo Log sample / Synthetic image"입니다.

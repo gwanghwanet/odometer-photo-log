@@ -355,6 +355,34 @@ def prune_previews() -> int:
 records_lock = threading.Lock()  # one save at a time, so two windows cannot both pass the rev check
 
 
+# Record format (docs/data-format.md). A save in an older format than the file is refused (old_version),
+# so a window of an earlier version cannot write over fields it does not know; a format newer than this
+# server's is refused too (bad_version).
+FORMAT_VERSION = 3
+# The kinds the page shows. 모두 지우기 clears these only; rows of other kinds are passed through as they are.
+SHOWN_KINDS = ("trip", "fuel")
+OLD_VERSION_MESSAGE = "이 창은 이전 판입니다. 새로 고침한 뒤 다시 저장해 주세요."
+BAD_VERSION_MESSAGE = "이 서버가 모르는 기록 형식입니다. 앱을 최신 판으로 바꿔 주세요."
+
+
+class FormatRefused(Exception):
+    """A save in a record format other than this file's (old_version) or this server's (bad_version)."""
+    def __init__(self, status: int, body: dict):
+        super().__init__(body.get("error"))
+        self.status, self.body = status, body
+
+
+def _version_of(d, missing: int) -> int:
+    v = d.get("version") if isinstance(d, dict) else None
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 1 else missing
+
+
+def _shown_count(rows) -> int:
+    """Rows the page shows: trip and fuel, and rows without a kind (v1 rows, read as trip or fuel)."""
+    return sum(1 for r in rows if isinstance(r, dict) and (r.get("kind") is None or r.get("kind") in SHOWN_KINDS)) \
+        if isinstance(rows, list) else 0
+
+
 class SaveConflict(Exception):
     """Another window saved since this one last read or saved the records (issue #11)."""
     def __init__(self, rev: int):
@@ -382,10 +410,17 @@ def _read_records() -> dict | None:
 def save_records(payload: dict) -> tuple[int, str | None]:
     """Write records.json and return its new rev and the name of the dated copy left in 백업 (None if none).
     payload["rev"] is the rev the window last read or saved; a file without rev counts as 0.
-    If the file has moved on since then, nothing is written and SaveConflict carries the file's rev."""
+    If the file has moved on since then, nothing is written and SaveConflict carries the file's rev.
+    The record format is checked first, so a window of an earlier version is refused at once (FormatRefused)
+    instead of merging after a conflict: a save without version counts as 2, a file without one as 1."""
     with records_lock:
         os.makedirs(DATA_DIR, exist_ok=True)
         current = _read_records() if os.path.exists(RECORDS) else None
+        sent, held = _version_of(payload, 2), _version_of(current, 1)
+        if sent > FORMAT_VERSION:
+            raise FormatRefused(400, {"error": "bad_version", "message": BAD_VERSION_MESSAGE})
+        if sent < held:
+            raise FormatRefused(409, {"error": "old_version", "fileVersion": held, "message": OLD_VERSION_MESSAGE})
         rev = current.get("rev") if current else 0
         rev = rev if _is_rev(rev) else 0
         base = payload.get("rev")
@@ -394,18 +429,27 @@ def save_records(payload: dict) -> tuple[int, str | None]:
         if not state["backed_up"] and os.path.exists(RECORDS):
             shutil.copy2(RECORDS, os.path.join(DATA_DIR, "records.prev.json"))
             state["backed_up"] = True
-        # a save that drops many rows, or every row (모두 지우기 and the like), keeps a dated copy first
+        backup_dir = os.path.join(DATA_DIR, "백업")
+        # the save that turns an older file (v2, or v1 without version) into this format keeps it as v2_records_..., once.
+        # The backup rotation below deletes only records_..., so this copy stays until the owner removes it.
+        if os.path.exists(RECORDS) and held < FORMAT_VERSION == sent:
+            old_rows = current.get("rows") if current else None
+            os.makedirs(backup_dir, exist_ok=True)
+            shutil.copy2(RECORDS, os.path.join(backup_dir,
+                         f"v2_records_{time.strftime('%Y%m%d_%H%M%S')}_{len(old_rows) if isinstance(old_rows, list) else 0}건.json"))
+        # a save that drops many rows, or every row (모두 지우기 and the like), keeps a dated copy first.
+        # Rows of kinds this page does not show are passed through, so "every row" is counted on the shown kinds too.
         backup = None
         if os.path.exists(RECORDS):
             old_rows = current.get("rows") if current else None
             before, after = len(old_rows) if isinstance(old_rows, list) else 0, len(payload.get("rows", []))
-            if before - after >= 5 or (before and not after):
-                backup_dir = os.path.join(DATA_DIR, "백업")
+            shown_before, shown_after = _shown_count(old_rows), _shown_count(payload.get("rows"))
+            if before - after >= 5 or (before and not after) or (shown_before and not shown_after):
                 os.makedirs(backup_dir, exist_ok=True)
                 backup = f"records_{time.strftime('%Y%m%d_%H%M%S')}_{before}건.json"
                 shutil.copy2(RECORDS, os.path.join(backup_dir, backup))
                 old = sorted(f for f in os.listdir(backup_dir) if f.startswith("records_") and f.endswith(".json"))
-                for f in old[:-10]:  # keep the ten most recent
+                for f in old[:-10]:  # keep the ten most recent (records_ only: v2_records_ copies are not rotated)
                     try:
                         os.remove(os.path.join(backup_dir, f))
                     except OSError:
@@ -585,6 +629,11 @@ def save_entered(payload: dict) -> int:
         return rev + 1
 
 
+def _field(r: dict, name: str, old: str):
+    """A v3 field, or its v2 name (fuel -> efficiency, liters -> quantity) for a row sent by an older window."""
+    return r.get(name) if r.get(name) is not None else r.get(old)
+
+
 def _fuel_and_drive_rows(records) -> tuple[list, list, int, int]:
     usable, skipped = [], 0
     for r in records if isinstance(records, list) else []:
@@ -619,7 +668,7 @@ def _fuel_and_drive_rows(records) -> tuple[list, list, int, int]:
     for r in usable:
         if r["kind"] == "fuel":
             fill = r.get("fillType") if r.get("fillType") in ("가득주유", "부분주유") else "가득주유"
-            cost, price, liters = _num(r.get("cost")), _num(r.get("price")), _num(r.get("liters"))
+            cost, price, liters = _num(r.get("cost")), _num(r.get("price")), _num(_field(r, "quantity", "liters"))
             if liters is None and cost and price:
                 liters = cost / price
             if cost is None and price and liters:
@@ -627,10 +676,11 @@ def _fuel_and_drive_rows(records) -> tuple[list, list, int, int]:
             seg = segs.get(id(r))
             eff = (round(seg) / liters) if seg is not None and liters else None
             gauge = _num(r.get("gauge"))
+            eff_shown = _field(r, "efficiency", "fuel")
             # memo: only what the dashboard showed, e.g. "계기판 누적 559.4 km · 계기판 연비 14.2 km/L"
             memo = " · ".join([b for b in (
                 f"계기판 누적 {_dec_str(r.get('dist'), 1)} km" if _num(r.get("dist")) is not None else "",
-                f"계기판 연비 {_dec_str(r.get('fuel'), 1)} km/L" if _num(r.get("fuel")) is not None else "") if b])
+                f"계기판 연비 {_dec_str(eff_shown, 1)} km/L" if _num(eff_shown) is not None else "") if b])
             fuel.append({
                 "날짜": _date_str(r.get("date")), "구분": fill,
                 "금액": _int_str(cost), "단가": _int_str(price), "주유량": _dec_str(liters),
@@ -640,8 +690,9 @@ def _fuel_and_drive_rows(records) -> tuple[list, list, int, int]:
                 **_v2_fields(r),
             })
         else:
+            eff_shown = _field(r, "efficiency", "fuel")
             bits = [f"구간 {_dec_str(r.get('dist'), 1)} km" if _num(r.get("dist")) is not None else "",
-                    f"연비 {_dec_str(r.get('fuel'), 1)} km/L" if _num(r.get("fuel")) is not None else "",
+                    f"연비 {_dec_str(eff_shown, 1)} km/L" if _num(eff_shown) is not None else "",
                     str(r.get("time") or "")]
             drive.append({
                 "날짜": _date_str(r.get("date")), "구분": "주행", "누적주행거리": _int_str(r.get("odo")),
@@ -878,7 +929,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._json(403, {"error": "forbidden"})
         if path == "/api/ping":
             tpl, car = find_template(), find_carlog()
-            return self._json(200, {"ok": True, "version": VERSION, "reader": reader_status(),
+            return self._json(200, {"ok": True, "version": VERSION, "format": FORMAT_VERSION, "reader": reader_status(),
                                     "dataDir": DATA_DIR, "models": list(MODELS),
                                     "template": os.path.basename(tpl) if tpl else None,
                                     "templateMtime": os.path.getmtime(tpl) if tpl else None,
@@ -945,6 +996,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return self._json(400, {"error": "bad_request"})
                 try:
                     rev, backup = save_records(data)
+                except FormatRefused as e:
+                    return self._json(e.status, e.body)
                 except SaveConflict as c:
                     return self._json(409, {"error": "conflict", "rev": c.rev})
                 return self._json(200, {"ok": True, "path": RECORDS, "rev": rev, "backup": backup})

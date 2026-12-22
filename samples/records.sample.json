@@ -1,5 +1,5 @@
 {
- "version": 2,
+ "version": 3,
  "rows": [
   {
    "id": "sample1",
@@ -26,7 +26,7 @@
    "screen": "주행 정보",
    "dist": 48.3,
    "odo": 12345,
-   "fuel": 14.2,
+   "efficiency": 14.2,
    "time": "01:12",
    "range": 512,
    "conf": "high",
@@ -65,7 +65,7 @@
    "screen": "주행 정보",
    "dist": 36.9,
    "odo": 12382,
-   "fuel": 12.8,
+   "efficiency": 12.8,
    "time": "00:58",
    "range": 468,
    "conf": "high",
@@ -104,7 +104,7 @@
    "screen": "누적 정보",
    "dist": 412.6,
    "odo": 12418,
-   "fuel": 13.5,
+   "efficiency": 13.5,
    "time": "09:41",
    "range": 605,
    "conf": "high",
@@ -120,7 +120,7 @@
    "fillType": "가득주유",
    "cost": 60000,
    "price": 1650,
-   "liters": null,
+   "quantity": null,
    "gauge": null,
    "place": "예시주유소"
   },
@@ -149,7 +149,7 @@
    "screen": "주행 정보",
    "dist": 52.4,
    "odo": 12470,
-   "fuel": 15.1,
+   "efficiency": 15.1,
    "time": "01:05",
    "range": 553,
    "conf": "high",

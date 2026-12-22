@@ -2145,7 +2145,7 @@ function applyPing(p) {
   local.template = p.template || null;
   const ck = `${p.carlog || ""}|${p.carlogMtime ?? ""}`;
   if (p.carlog && ck !== carlogKey) loadCarlog(ck);
-  else if (!p.carlog && carlog.rows.length) { carlog = { file: null, mtime: null, rows: [] }; carlogKey = ck; }
+  else if (!p.carlog && carlog.rows.length) { carlog = { file: null, mtime: null, rows: [] }; carlogKey = ck; scheduleRender(); }   // file gone: drop its rows and buttons now (#14)
   local.reader = p.reader || { sdk: false, key: false };
   local.lost = false;
   reader.state = !local.reader.sdk ? "nosdk" : !local.reader.key ? "nokey" : local.reader.keyBad ? "badkey" : "ready";

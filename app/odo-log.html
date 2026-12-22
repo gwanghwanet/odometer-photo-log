@@ -333,7 +333,7 @@ tr.rec.is-dup { background: var(--sunk); }
 #dups[aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
 .c-stat .note { display: block; font-size: 12px; color: var(--muted); margin-top: 4px; max-width: 22ch; white-space: normal; }
 
-/* Car-log (마카롱 내보내기) rows shown in the same table as the photos */
+/* Car-log export rows (app/carlog_import.py) shown in the same table as the photos */
 #joincar[aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
 .k-car { background: var(--surface); color: var(--ink-2); border: 1px solid var(--line-strong); padding: 1px 7px; }
 .k-miss { background: var(--warn-soft); color: var(--warn); }
@@ -490,7 +490,7 @@ footer p { margin: 0 0 4px; }
       <button class="btn" id="stop" type="button" hidden>판독 중지</button>
       <button class="btn primary" id="readrest" type="button" hidden></button>
       <button class="btn" id="copy" type="button">표 복사</button>
-      <button class="btn" id="xlsx" type="button" hidden title="차계부(마카롱) 내보내기와 같은 시트 구성(내차정보·주유(충전)·정비·기타·주행)으로 data 폴더에 저장합니다">엑셀 저장</button>
+      <button class="btn" id="xlsx" type="button" hidden title="차계부 내보내기(예: 마카롱)와 같은 시트 구성(내차정보·주유(충전)·정비·기타·주행)으로 data 폴더에 저장합니다">엑셀 저장</button>
       <button class="btn" id="csv" type="button">CSV 저장</button>
       <button class="btn" id="clear" type="button">모두 지우기</button>
     </div>
@@ -527,7 +527,7 @@ footer p { margin: 0 0 4px; }
     <p>종류는 계기판 화면 제목으로 나눕니다. "주행 정보"는 구간 기록, "누적 정보"는 주유 기록이고, 표에서 바꿀 수 있습니다. 직전 대비는 같은 종류의 직전 기록과 총 주행거리를 비교한 값입니다. 같은 화면을 여러 번 찍어 종류·총 주행거리·거리가 모두 같은 사진은 가장 선명한 한 장만 남기고 숨기며, 숨긴 사진은 합계와 엑셀·CSV에서 빠집니다.</p>
     <p>찍은 날짜는 사진 속성의 EXIF 촬영일을 먼저 쓰고, 없으면 파일 이름의 날짜, 그다음 파일 수정 시각 순으로 찾습니다. 촬영 위치는 사진에 GPS 정보가 있을 때만 표시됩니다.</p>
     <p>사진 속성은 이 기기 안에서 읽습니다. 숫자를 읽을 때만 사진이 Claude에게 전달됩니다. 이때 촬영 위치 같은 사진 속성(EXIF)과 파일 이름은 빠지지만, 사진에 찍힌 지도·지명·번호판 등은 그대로 갑니다. 그런 것이 함께 찍혔다면 숫자 부분만 잘라 쓰세요. 원본 사진은 저장하지 않고 기록과 작은 미리보기만 남깁니다.</p>
-    <p>run.bat으로 열면 <code>data/차계부</code> 폴더의 가장 최근 차계부(마카롱) 내보내기 엑셀도 읽어 <b>마카롱 기록 함께 보기</b>로 한 표에 보여 줍니다. 같은 주유(총 주행거리 5 km·2일 이내)와 같은 날 같은 총 주행거리의 주행은 한 줄로 합치고, 마카롱 기록은 읽기만 합니다. 엑셀·CSV 저장과 표 복사는 지금처럼 사진 기록만 담습니다.</p>
+    <p>run.bat으로 열면 <code>data/차계부</code> 폴더의 가장 최근 차계부 내보내기 엑셀(예: 마카롱)도 읽어 <b>차계부 기록 함께 보기</b>로 한 표에 보여 줍니다. 같은 주유(총 주행거리 5 km·2일 이내)와 같은 날 같은 총 주행거리의 주행은 한 줄로 합치고, 차계부 기록은 읽기만 합니다. 엑셀·CSV 저장과 표 복사는 지금처럼 사진 기록만 담습니다.</p>
   </footer>
 </div>
 
@@ -637,7 +637,7 @@ const sync = { rev: null, base: null, saved: null, stale: false };
 const LOCAL_BATCH = 5, LOCAL_PARALLEL = 2;
 const localCtrls = new Set();
 let inspDone = 0, inspTotal = 0;
-/* Local app only: the rows of the newest car-log export (마카롱 내보내기 .xlsx in the project folder),
+/* Local app only: the rows of the newest car-log export (.xlsx in data/차계부, read by app/carlog_import.py),
    shown in the same table as the photos while 'joinCar' is on. Read only; the photo records are not changed. */
 let carlog = { file: null, mtime: null, rows: [] };
 let carlogKey = null;
@@ -1345,19 +1345,19 @@ function joinInfoHtml(x) {
   if (x.r.dupOf) return "";
   if (x.m) {
     const n = [carNote(x.m), carMemo(x.m)].filter(Boolean).join(" · ");
-    return `<span class="joininfo">${chip({ k: "car", t: "마카롱에 같은 기록" })}${n ? `<span class="note">${esc(n)}</span>` : ""}</span>`;
+    return `<span class="joininfo">${chip({ k: "car", t: "차계부에 같은 기록" })}${n ? `<span class="note">${esc(n)}</span>` : ""}</span>`;
   }
   if (!x.r.kind) return "";
   return x.same
-    ? `<span class="joininfo">${chip({ k: "outline", t: "마카롱에 그날 기록 있음" })}</span>`
-    : `<span class="joininfo">${chip({ k: "miss", t: "마카롱에 그날 기록 없음" })}</span>`;
+    ? `<span class="joininfo">${chip({ k: "outline", t: "차계부에 그날 기록 있음" })}</span>`
+    : `<span class="joininfo">${chip({ k: "miss", t: "차계부에 그날 기록 없음" })}</span>`;
 }
 function carRowHtml(m, d) {
   const kcls = m.kind === "fuel" ? "fuel" : m.kind === "trip" ? "trip" : "etc";
   const note = [carNote(m), carMemo(m)].filter(Boolean).join(" · ");
   const moving = m.kind === "fuel" || m.kind === "trip";
   return `<tr class="rec is-car" data-car="${esc(m.id)}">
-    <td class="c-thumb"><span class="carmark">마카롱</span></td>
+    <td class="c-thumb"><span class="carmark">차계부</span></td>
     <td class="c-date" data-label="날짜"><span class="d1">${esc(fmtDay(m.day + " 00:00:00"))}</span></td>
     <td class="c-kind" data-label="종류"><span class="kindtag ${kcls}">${CAR_KIND[m.kind] || esc(m.type)}</span></td>
     <td class="c-dist num" data-label="${m.kind === "fuel" ? "구간거리" : "거리"}">${m.seg != null ? `${fmtNum(m.seg, 0)}<span class="u">km</span>` : `<span class="nil">—</span>`}</td>
@@ -1365,7 +1365,7 @@ function carRowHtml(m, d) {
     <td class="c-fuel num" data-label="연비">${m.eff != null ? `${fmtNum(m.eff, 1)}<span class="u">km/L</span>` : `<span class="nil">—</span>`}</td>
     <td class="c-time num" data-label="주행시간"><span class="nil">—</span></td>
     <td class="c-diff num" data-label="직전 대비" id="d-${esc(m.id)}">${moving ? diffHtml(d) : ""}</td>
-    <td class="c-stat" data-label="출처">${chip({ k: "car", t: "마카롱 기록" })}${note ? `<span class="note">${esc(note)}</span>` : ""}</td>
+    <td class="c-stat" data-label="출처">${chip({ k: "car", t: "차계부 기록" })}${note ? `<span class="note">${esc(note)}</span>` : ""}</td>
     <td class="c-act"></td>
   </tr>`;
 }
@@ -1380,14 +1380,14 @@ function joinedSummaryHtml(list) {
   }
   const nCar = items.filter(x => x.m).length, nPhoto = items.filter(x => x.r).length, nBoth = items.filter(x => x.r && x.m).length;
   const label = view === "trip" ? "주행 기록" : view === "fuel" ? "주유 기록" : "기록";
-  const first = stat(label, fmtNum(items.length, 0), `건 · 마카롱 ${fmtNum(nCar, 0)} · 사진 ${fmtNum(nPhoto, 0)} · 같은 기록 ${fmtNum(nBoth, 0)}`);
+  const first = stat(label, fmtNum(items.length, 0), `건 · 차계부 ${fmtNum(nCar, 0)} · 사진 ${fmtNum(nPhoto, 0)} · 같은 기록 ${fmtNum(nBoth, 0)}`);
   let third;
   if (view === "fuel") {
     const spent = items.reduce((a, x) => a + (x.m && x.m.amount ? x.m.amount : 0), 0);
-    third = stat("주유비 합계", spent ? fmtNum(spent, 0) : "—", spent ? "원 · 마카롱 기록 기준" : "");
+    third = stat("주유비 합계", spent ? fmtNum(spent, 0) : "—", spent ? "원 · 차계부 기록 기준" : "");
   } else {
     const miss = items.filter(x => x.r && !x.m && !x.same && x.r.kind && x.r.odo != null).length;
-    third = stat("마카롱에 그날 기록이 없는 사진", fmtNum(miss, 0), "장");
+    third = stat("차계부에 그날 기록이 없는 사진", fmtNum(miss, 0), "장");
   }
   const odos = items.map(x => x.odo).filter(v => v != null);
   return first + stat("기간", esc(period)) + third +
@@ -1732,8 +1732,8 @@ function render() {
   const jc = $("#joincar");
   jc.hidden = !carlog.rows.length || showExamples;
   jc.setAttribute("aria-pressed", String(joinCar));
-  jc.textContent = `마카롱 기록 함께 보기 ${fmtNum(carlog.rows.length, 0)}건`;
-  jc.title = `${carlog.file || "마카롱 내보내기"}의 주유·정비·기타·주행 기록을 사진 기록과 한 표에 보여 줍니다. 같은 기록은 한 줄로 합칩니다. 엑셀·CSV 저장과 표 복사는 사진 기록만 담습니다.`;
+  jc.textContent = `차계부 기록 함께 보기 ${fmtNum(carlog.rows.length, 0)}건`;
+  jc.title = `${carlog.file || "차계부 내보내기"}의 주유·정비·기타·주행 기록을 사진 기록과 한 표에 보여 줍니다. 같은 기록은 한 줄로 합칩니다. 엑셀·CSV 저장과 표 복사는 사진 기록만 담습니다.`;
   $("#n-all").textContent = all.length || "";
   $("#n-trip").textContent = all.filter(r => r.kind === "trip").length || "";
   $("#n-fuel").textContent = all.filter(r => r.kind === "fuel").length || "";

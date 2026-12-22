@@ -379,8 +379,8 @@ def _read_records() -> dict | None:
     return _read_json(RECORDS)
 
 
-def save_records(payload: dict) -> int:
-    """Write records.json and return its new rev.
+def save_records(payload: dict) -> tuple[int, str | None]:
+    """Write records.json and return its new rev and the name of the dated copy left in 백업 (None if none).
     payload["rev"] is the rev the window last read or saved; a file without rev counts as 0.
     If the file has moved on since then, nothing is written and SaveConflict carries the file's rev."""
     with records_lock:
@@ -394,14 +394,16 @@ def save_records(payload: dict) -> int:
         if not state["backed_up"] and os.path.exists(RECORDS):
             shutil.copy2(RECORDS, os.path.join(DATA_DIR, "records.prev.json"))
             state["backed_up"] = True
-        # a save that drops many rows (모두 지우기 and the like) keeps a dated copy first
+        # a save that drops many rows, or every row (모두 지우기 and the like), keeps a dated copy first
+        backup = None
         if os.path.exists(RECORDS):
             old_rows = current.get("rows") if current else None
             before, after = len(old_rows) if isinstance(old_rows, list) else 0, len(payload.get("rows", []))
-            if before - after >= 5:
+            if before - after >= 5 or (before and not after):
                 backup_dir = os.path.join(DATA_DIR, "백업")
                 os.makedirs(backup_dir, exist_ok=True)
-                shutil.copy2(RECORDS, os.path.join(backup_dir, f"records_{time.strftime('%Y%m%d_%H%M%S')}_{before}건.json"))
+                backup = f"records_{time.strftime('%Y%m%d_%H%M%S')}_{before}건.json"
+                shutil.copy2(RECORDS, os.path.join(backup_dir, backup))
                 old = sorted(f for f in os.listdir(backup_dir) if f.startswith("records_") and f.endswith(".json"))
                 for f in old[:-10]:  # keep the ten most recent
                     try:
@@ -413,7 +415,7 @@ def save_records(payload: dict) -> int:
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False)
         os.replace(tmp, RECORDS)
-        return rev + 1
+        return rev + 1, backup
 
 
 # ---------- Excel export in the same layout as the car-log workbook ----------
@@ -942,10 +944,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not isinstance(data, dict) or not isinstance(data.get("rows"), list):
                     return self._json(400, {"error": "bad_request"})
                 try:
-                    rev = save_records(data)
+                    rev, backup = save_records(data)
                 except SaveConflict as c:
                     return self._json(409, {"error": "conflict", "rev": c.rev})
-                return self._json(200, {"ok": True, "path": RECORDS, "rev": rev})
+                return self._json(200, {"ok": True, "path": RECORDS, "rev": rev, "backup": backup})
             if path == "/api/entered":
                 if not isinstance(data, dict) or not isinstance(data.get("marks"), list):
                     return self._json(400, {"error": "bad_request"})

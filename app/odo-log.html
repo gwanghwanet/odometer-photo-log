@@ -1189,9 +1189,20 @@ async function mergeLatest(d) {
   return edited.length + removed;
 }
 let writeChain = Promise.resolve();
+let clearNotice = null;   // 모두 지우기 waiting for its file save: the number of rows it cleared (#16)
+/* After 모두 지우기 is saved to the file: say so, and where the server kept the copy of the rows it replaced */
+function clearSaved(n, backup, left) {
+  const sep = String(local.dataDir || "").includes("\\") ? "\\" : "/";
+  const kept = left ? ` 다른 창에서 저장한 기록 ${left}건은 남아 있습니다.` : "";
+  if (backup) toast(`기록 ${n}건을 화면과 파일에서 모두 지웠습니다.${kept} 백업 폴더에 사본을 남겼습니다: 기록 저장 위치${sep}백업${sep}${backup}`,
+    "폴더 열기", () => post("/api/open").catch(() => {}));
+  else toast(`기록 ${n}건을 화면과 파일에서 모두 지웠습니다.${kept}`);
+}
 function writeLocalRecords() {
   const STALE = "이 창은 지난 실행에서 열린 창이라 저장할 수 없습니다. 새로 열린 창을 쓰고 이 창은 닫아 주세요";
+  let notice = null;   // taken when this write starts, so a write already on its way does not report a later 모두 지우기
   writeChain = writeChain.then(async () => {
+    notice = clearNotice; clearNotice = null;
     if (sync.stale) throw new Error(STALE);
     let reapplied = 0, merges = 0, caughtUp = false;
     if (sync.unread !== null) { reapplied = await readBeforeFirstSave(); caughtUp = true; }
@@ -1214,6 +1225,7 @@ function writeLocalRecords() {
         sync.saved = sentIds;
         desk.savedAt = new Date();
         desk.error = null;
+        if (notice !== null) { clearSaved(notice, r.backup, data.rows.length); return; }
         if (merges) toast(reapplied
           ? `다른 창에서 먼저 저장한 기록을 불러와 합쳤습니다. 이 창에서 바꾼 ${reapplied}건을 다시 적용해 저장했습니다.`
           : "다른 창에서 먼저 저장한 기록을 불러왔습니다.");
@@ -1229,6 +1241,7 @@ function writeLocalRecords() {
       throw new Error(r.message || r.error);
     }
   }).catch(e => {
+    if (notice !== null) toast(`기록 ${notice}건을 화면에서 지웠지만 파일에는 저장하지 못했습니다. 위쪽 오류를 확인해 주세요.`);
     if (!sync.stale) storeLocal(snapshot());   // the server could not be reached: keep this window's rows in the browser
     const { edited, deleted } = localChanges(sync.unread !== null ? openedBase() : sync.base);
     const n = edited.length + deleted.size;
@@ -2797,7 +2810,7 @@ let clearArmed = 0;
 $("#clear").addEventListener("click", () => {
   const b = $("#clear");
   if (!clearArmed) {
-    b.textContent = "한 번 더 누르면 모두 지웁니다";
+    b.textContent = desk.state === "local" ? "한 번 더 누르면 파일의 기록도 지웁니다" : "한 번 더 누르면 모두 지웁니다";
     b.classList.add("danger-armed");
     clearArmed = setTimeout(() => { clearArmed = 0; b.textContent = "모두 지우기"; b.classList.remove("danger-armed"); }, 4000);
     return;
@@ -2807,8 +2820,9 @@ $("#clear").addEventListener("click", () => {
   stopAll("stopped");
   const n = rows.length;
   rows = []; files.clear(); converted.clear(); openDetails.clear(); importedSources.clear();
+  if (desk.state === "local") clearNotice = n;   // said once the file is saved (writeLocalRecords)
   render(); save();
-  toast(`기록 ${n}건을 모두 지웠습니다.`);
+  if (desk.state !== "local") toast(`기록 ${n}건을 모두 지웠습니다.`);
 });
 
 /* ---------- start ---------- */

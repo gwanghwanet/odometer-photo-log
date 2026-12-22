@@ -396,6 +396,27 @@ footer p { margin: 0 0 4px; }
 }
 .toast button { background: none; border: 0; color: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; padding: 2px 4px; white-space: nowrap; }
 
+/* 차계부에 빠진 기록: photos the car-log export has no record for that day, to copy into the car-log app (issue #13) */
+.miss { border-top: 2px solid var(--rule); padding: 0 0 8px; margin-bottom: 8px; }
+.misshead { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 12px 0; border-bottom: 1px solid var(--line-strong); }
+.misshead h2 { margin: 0 auto 0 0; font-size: 1.05rem; font-weight: 800; letter-spacing: -0.01em; }
+.misshead .seg { margin-right: 0; }
+.missnote { margin: 10px 0 0; font-size: 13px; color: var(--muted); max-width: 80ch; }
+.misslist { list-style: none; margin: 0; padding: 0; }
+.mitem { padding: 12px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.mtop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.mper { font-family: var(--font-num); font-weight: 700; font-size: 14px; }
+.mper small { font-family: var(--font-body); font-weight: 400; font-size: 12.5px; color: var(--muted); margin-left: 6px; }
+.mfields { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13.5px; }
+.mf { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.mf .ml { font-size: 11.5px; color: var(--muted); }
+.mf .mv { font-family: var(--font-num); overflow-wrap: anywhere; }
+.btn.mcopy { padding: 2px 8px; font-size: 12px; }
+.mitem details { font-size: 12.5px; color: var(--muted); }
+.mitem details ul { margin: 6px 0 0; padding-left: 18px; font-family: var(--font-num); }
+.mempty { padding: 14px 0; color: var(--muted); font-size: 13.5px; }
+#misscopybox input { font-family: var(--font-num); font-size: 13px; border: 1px solid var(--line); border-radius: var(--r); background: var(--sunk); color: var(--ink); padding: 6px 8px; }
+
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* Phones: each record becomes a card */
@@ -475,6 +496,24 @@ footer p { margin: 0 0 4px; }
 
   <dl class="summary" id="summary"></dl>
 
+  <section class="miss" id="miss" hidden aria-labelledby="miss-h">
+    <div class="misshead">
+      <h2 id="miss-h">차계부에 빠진 기록</h2>
+      <div class="seg" role="group" aria-label="주행 묶음 단위" id="missunit">
+        <button type="button" data-u="day" aria-pressed="false">일</button>
+        <button type="button" data-u="week" aria-pressed="true">주</button>
+        <button type="button" data-u="month" aria-pressed="false">월</button>
+      </div>
+      <button class="btn" id="missclose" type="button">닫기</button>
+    </div>
+    <p class="missnote" id="missnote"></p>
+    <div class="copybox" id="misscopybox" hidden>
+      <label for="misscopytext">이 화면에서는 자동 복사가 막혀 있습니다. 아래 글자가 선택되어 있으니 Ctrl+C(⌘C)로 복사하세요.</label>
+      <input id="misscopytext" readonly>
+    </div>
+    <ol class="misslist" id="misslist"></ol>
+  </section>
+
   <section class="log" aria-label="기록">
     <div class="toolbar">
       <div class="seg" role="group" aria-label="기록 종류">
@@ -485,6 +524,7 @@ footer p { margin: 0 0 4px; }
       <button class="btn" id="gopen" type="button" title="연도·월·주 묶음을 모두 펼칩니다">모두 펼치기</button>
       <button class="btn" id="gshut" type="button" title="연도 묶음만 보이게 모두 접습니다">모두 접기</button>
       <button class="btn" id="joincar" type="button" hidden aria-pressed="false"></button>
+      <button class="btn" id="missbtn" type="button" hidden aria-pressed="false" aria-controls="miss" title="차계부에 그날 같은 종류의 기록이 없는 사진을 차계부 앱에 옮겨 적기 쉽게 모아 보여 줍니다"></button>
       <button class="btn" id="dups" type="button" hidden aria-pressed="false" title="같은 값을 여러 번 찍은 사진은 가장 선명한 사진 하나만 남기고 숨깁니다"></button>
       <span class="progress" id="progress" hidden></span>
       <button class="btn" id="stop" type="button" hidden>판독 중지</button>
@@ -642,6 +682,9 @@ let inspDone = 0, inspTotal = 0;
 let carlog = { file: null, mtime: null, rows: [] };
 let carlogKey = null;
 let joinCar = true;
+/* 차계부에 빠진 기록 panel (local app with a car-log export only); the drive grouping unit is a view setting */
+let missOpen = false;
+let missUnit = "week";
 
 /* ---------- helpers ---------- */
 const $ = s => document.querySelector(s);
@@ -1021,10 +1064,11 @@ function load() {
     if (s.view === "trip" || s.view === "fuel") view = s.view;
     if (s.model === "sonnet" || s.model === "haiku" || s.model === "opus") local.model = s.model;
     if (s.joinCar === false) joinCar = false;
+    if (s.missUnit === "day" || s.missUnit === "week" || s.missUnit === "month") missUnit = s.missUnit;
   } catch (_) {}
 }
 function saveSettings() {
-  try { localStorage.setItem(SKEY, JSON.stringify({ view, model: local.model, joinCar })); } catch (_) {}
+  try { localStorage.setItem(SKEY, JSON.stringify({ view, model: local.model, joinCar, missUnit })); } catch (_) {}
 }
 const isRev = v => Number.isInteger(v) && v >= 0;
 /* Records read back from the local app's file win over this browser's copy.
@@ -1330,6 +1374,130 @@ function joinedItems() {
   const shown = view === "all" ? items : items.filter(x => x.kind === view);
   return { items, shown, diff };
 }
+/* ---------- 차계부에 빠진 기록 (issue #13) ----------
+ * The photos the table marks "차계부에 그날 기록 없음": not matched to a car-log row, and no car-log row of the
+ * same kind that day. Same-value photos are left out, and so are photos without a date or total distance.
+ * Drives are grouped by the chosen unit (일 · 주 · 월; a week is the table's: Monday to Sunday, cut at the
+ * month's edges); fill-ups are one photo each. An entry's date and total distance are its last photo's.
+ * Ids come from the content, never from list positions: trip:day:YYYY-MM-DD, trip:week:<first day of the
+ * cut week>, trip:month:YYYY-MM, fuel:YYYY-MM-DD:<total distance>, plus ":<photo id>" when two fill-up photos
+ * would share one.
+ */
+const MISS_UNITS = { day: "일", week: "주", month: "월" };
+const dotDay = day => day.replace(/-/g, ".");
+function hmMinutes(t) {
+  const m = /^(\d+):(\d{2})$/.exec(String(t ?? ""));
+  return m ? +m[1] * 60 + +m[2] : null;
+}
+/* "구간 nn.n km / 연비 xx.x km/L / 주행시간 hh:mm"; a group sums km and time and weights economy by distance */
+function memoText(km, eff, mins) {
+  return [
+    km != null ? `구간 ${km.toFixed(1)} km` : "구간 - km",
+    eff ? `연비 ${eff.toFixed(1)} km/L` : "연비 - km/L",
+    mins != null ? `주행시간 ${pad(Math.floor(mins / 60))}:${pad(mins % 60)}` : "주행시간 -",
+  ].join(" / ");
+}
+function photoMemo(r) { return memoText(toNum(r.dist), toNum(r.fuel), hmMinutes(r.time)); }
+function groupMemo(list) {
+  const km = list.reduce((a, r) => a + (toNum(r.dist) || 0), 0);
+  const w = list.map(r => [toNum(r.dist), toNum(r.fuel)]).filter(([k, e]) => k && e);
+  const eff = w.length ? w.reduce((a, [k]) => a + k, 0) / w.reduce((a, [k, e]) => a + k / e, 0) : null;
+  const ms = list.map(r => hmMinutes(r.time)).filter(m => m != null);
+  return memoText(km, eff, ms.length ? ms.reduce((a, m) => a + m, 0) : null);
+}
+function missGroup(unit, day) {
+  if (unit === "day") return { id: `trip:day:${day}`, label: dotDay(day) };
+  if (unit === "month") return { id: `trip:month:${day.slice(0, 7)}`, label: dotDay(day.slice(0, 7)) };
+  const w = weekOf(day);
+  return { id: `trip:${w.key.replace("w:", "week:")}`, label: `${day.slice(0, 4)}.${w.label}` };
+}
+const byDateOdo = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.odo - b.odo);
+function missingEntries(items, unit) {
+  const trips = [], fuels = [];
+  let skipped = 0;
+  for (const x of items) {
+    const r = x.r;
+    if (!r || r.dupOf || (r.kind !== "trip" && r.kind !== "fuel") || x.m || x.same) continue;
+    if (!x.day || r.odo == null) { skipped++; continue; }
+    (r.kind === "trip" ? trips : fuels).push(r);
+  }
+  trips.sort(byDateOdo); fuels.sort(byDateOdo);
+  const entries = [], groups = new Map();
+  for (const r of trips) {
+    const k = missGroup(unit, r.date.slice(0, 10));
+    let g = groups.get(k.id);
+    if (!g) { groups.set(k.id, g = { id: k.id, kind: "trip", unit, label: k.label, rows: [] }); entries.push(g); }
+    g.rows.push(r);
+  }
+  const fid = r => `fuel:${r.date.slice(0, 10)}:${r.odo}`;
+  const seen = new Map();
+  for (const r of fuels) seen.set(fid(r), (seen.get(fid(r)) || 0) + 1);
+  for (const r of fuels) entries.push({ id: seen.get(fid(r)) > 1 ? `${fid(r)}:${r.id}` : fid(r), kind: "fuel", unit: "photo", label: dotDay(r.date.slice(0, 10)), rows: [r] });
+  for (const e of entries) {
+    const last = e.rows[e.rows.length - 1];
+    e.day = dotDay(last.date.slice(0, 10));
+    e.odo = last.odo;
+    e.memo = e.kind === "trip" ? groupMemo(e.rows) : photoMemo(last);
+  }
+  entries.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.odo - b.odo || (a.kind === "trip" ? -1 : 1)));
+  return { entries, skipped };
+}
+function missField(label, shown, value) {
+  return `<span class="mf"><span class="ml">${esc(label)}</span><span class="mv">${esc(shown)}</span>` +
+    `<button class="btn mcopy" type="button" data-copy="${esc(value)}" aria-label="${esc(label)} ${esc(value)} 복사">복사</button></span>`;
+}
+function missItemHtml(e) {
+  const r = e.rows[e.rows.length - 1];
+  const fields = [missField("날짜", e.day, e.day), missField("총 주행거리", `${fmtNum(e.odo, 0)} km`, String(e.odo)), missField("메모", e.memo, e.memo)];
+  if (e.kind === "fuel") {
+    const liters = fuelLiters(r);
+    if (r.cost != null) fields.push(missField("금액", `${fmtNum(r.cost, 0)}원`, String(r.cost)));
+    if (r.price != null) fields.push(missField("단가", `${fmtNum(r.price, 0)}원`, String(r.price)));
+    if (liters != null) fields.push(missField("주유량", `${liters.toFixed(2)} L`, liters.toFixed(2)));
+    if (r.place) fields.push(missField("장소명", r.place, r.place));
+  }
+  const kind = e.kind === "trip" ? "주행" : "주유";
+  const what = e.kind === "trip" ? `${MISS_UNITS[e.unit]} · 사진 ${e.rows.length}장` : "사진 1장";
+  const photos = e.rows.map(p => `<li>${esc(dotDay(p.date.slice(0, 10)))}${p.dateNoTime ? "" : " " + esc(p.date.slice(11, 16))} · ${esc(fmtNum(p.odo, 0))} km · ${esc(photoMemo(p))}</li>`).join("");
+  return `<li class="mitem" data-mid="${esc(e.id)}">
+    <div class="mtop"><span class="kindtag ${e.kind}">${kind}</span><span class="mper">${esc(e.label)}<small>${esc(what)}</small></span></div>
+    <div class="mfields">${fields.join("")}</div>
+    <details><summary>사진 ${e.rows.length}장 보기</summary><ul>${photos}</ul></details>
+  </li>`;
+}
+function missAvailable() { return desk.state === "local" && carlog.rows.length > 0 && !showExamples; }
+function renderMissing(J) {
+  const btn = $("#missbtn"), box = $("#miss");
+  if (!missAvailable()) { btn.hidden = true; box.hidden = true; return; }
+  const M = missingEntries((J || joinedItems()).items, missUnit);
+  btn.hidden = false;
+  btn.setAttribute("aria-pressed", String(missOpen));
+  btn.textContent = `차계부에 빠진 기록 ${fmtNum(M.entries.length, 0)}건`;
+  box.hidden = !missOpen;
+  if (!missOpen) return;
+  document.querySelectorAll("#missunit button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.u === missUnit)));
+  $("#missnote").textContent = `${carlog.file || "차계부 내보내기"}에 그날 같은 종류의 기록이 없는 사진입니다. 주행은 고른 단위(${MISS_UNITS[missUnit]})로 묶고, 주유는 1장씩 보여 줍니다. 날짜와 총 주행거리는 묶음의 마지막 사진 값입니다.` +
+    (M.skipped ? ` 날짜나 총 주행거리가 없어 뺀 사진이 ${fmtNum(M.skipped, 0)}장 있습니다.` : "");
+  $("#misslist").innerHTML = M.entries.length ? M.entries.map(missItemHtml).join("") : `<li class="mempty">차계부에 빠진 기록이 없습니다.</li>`;
+}
+function copyValue(btn, text) {
+  const fallback = () => {
+    const box = $("#misscopybox"), inp = $("#misscopytext");
+    inp.value = text;
+    box.hidden = false;
+    inp.focus(); inp.select();
+  };
+  try {
+    const p = navigator.clipboard && navigator.clipboard.writeText(text);
+    if (!p) { fallback(); return; }
+    p.then(() => {
+      $("#misscopybox").hidden = true;
+      btn.textContent = "복사됨";
+      setTimeout(() => { btn.textContent = "복사"; }, 1400);
+    }, fallback);
+  } catch (_) { fallback(); }
+}
+
 const fmtUpTo2 = n => n.toLocaleString("ko-KR", { maximumFractionDigits: 2 });
 function carNote(m) {
   const bits = [];
@@ -1737,7 +1905,7 @@ function render() {
   $("#n-all").textContent = all.length || "";
   $("#n-trip").textContent = all.filter(r => r.kind === "trip").length || "";
   $("#n-fuel").textContent = all.filter(r => r.kind === "fuel").length || "";
-  document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === view)));
+  document.querySelectorAll(".log .seg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === view)));
   $("#th-dist").textContent = view === "all" ? "거리" : KIND[view].dist;
   $("#th-date").textContent = J ? "날짜" : "촬영일";
   $("#exbanner").hidden = !showExamples;
@@ -1748,6 +1916,7 @@ function render() {
   $("#clear").disabled = !hasReal;
   $("#xlsx").hidden = desk.state !== "local";
   $("#xlsx").disabled = !hasReal;
+  renderMissing(J);
   renderProgress();
 
   if (keep) {
@@ -2261,7 +2430,7 @@ document.addEventListener("paste", e => {
   if (fl && fl.length) addFiles(Array.from(fl));
 });
 
-document.querySelector(".seg").addEventListener("click", e => {
+document.querySelector(".log .seg").addEventListener("click", e => {
   const b = e.target.closest("button[data-v]");
   if (!b) return;
   view = b.dataset.v;
@@ -2445,6 +2614,23 @@ $("#pickdir").addEventListener("click", e => { e.preventDefault(); $("#dir").cli
 $("#dir").addEventListener("change", () => { const fl = Array.from($("#dir").files || []); $("#dir").value = ""; addFiles(fl); });
 $("#dups").addEventListener("click", () => { showDups = !showDups; render(); });
 $("#joincar").addEventListener("click", () => { joinCar = !joinCar; saveSettings(); render(); });
+$("#missbtn").addEventListener("click", () => {
+  missOpen = !missOpen;
+  render();
+  if (missOpen) $("#miss").scrollIntoView({ block: "start", behavior: "smooth" });
+});
+$("#missclose").addEventListener("click", () => { missOpen = false; render(); $("#missbtn").focus(); });
+$("#missunit").addEventListener("click", e => {
+  const b = e.target.closest("button[data-u]");
+  if (!b || b.dataset.u === missUnit) return;
+  missUnit = b.dataset.u;
+  saveSettings();
+  render();
+});
+$("#misslist").addEventListener("click", e => {
+  const b = e.target.closest("button.mcopy");
+  if (b) copyValue(b, b.dataset.copy);
+});
 $("#exclose").addEventListener("click", () => { showExamples = false; openDetails.clear(); render(); save(); });
 
 let clearArmed = 0;

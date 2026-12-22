@@ -575,21 +575,6 @@ const UNITS = ["L", "kWh", "kg"];
 const ROW_DEFAULTS = { vehicle_id: "default", energy_type: "gasoline", unit: "L" };
 const SKEY = "odolog.settings.v1";
 const DATA_DIR = "~/Documents/계기판 주행기록";
-const PROMPT = `You are reading a photo of a car instrument cluster with a Korean-language display (Kia / Hyundai style). Read these values exactly as they are shown:
-
-- screen: the title of the info screen in the centre display, exactly as written, for example "주행 정보", "누적 정보" or "주행 후 정보". null if there is no such title.
-- distance_km: the number in the "거리" row of that screen, in km (for example 48.3).
-- odometer_km: the total odometer, the whole number followed by "km" along the bottom edge of the centre display, usually 5 to 7 digits. Do not confuse it with 주행가능거리 (range) at the top, or with the speed.
-- fuel_economy_kmpl: the "연비" row, in km/L.
-- drive_time: the "시간" row, as "HH:MM".
-- range_km: the "주행가능거리" value (distance to empty, next to the fuel pump icon at the top), in km.
-
-Use null for any value that is not on the screen. If the photo is blurry, still give your best reading of every digit and set confidence to "low". Set is_cluster to false if the photo is not a car instrument cluster.
-
-Reply with only one JSON object with exactly these keys:
-{"is_cluster": boolean, "screen": string or null, "distance_km": number or null, "odometer_km": integer or null, "fuel_economy_kmpl": number or null, "drive_time": "HH:MM" or null, "range_km": integer or null, "confidence": "high" | "medium" | "low", "note": string}
-
-"note" is a short Korean remark (under 40 characters) about anything uncertain, or "" when everything is clear.`;
 
 const KIND = {
   trip: { t: "구간", long: "구간 기록", dist: "구간 주행거리" },
@@ -655,12 +640,10 @@ let view = "all";
 let importedSources = new Set();   // zip / folder files already brought in
 const files = new Map();           // row id -> File (this session only)
 const converted = new Map();       // row id -> JPEG made from a HEIC (installed app only)
-const ctrls = new Map();           // row id -> AbortController
 const openDetails = new Set();
 const queue = [];
 let active = 0;
-const MAX_ACTIVE = 2;
-const reader = { state: "loading", sample: null, limits: null };
+const reader = { state: "loading" };
 const desk = { api: null, state: "none", importDir: "~/Downloads", scan: null, savedAt: null, error: null };
 /* Local app mode: the page is served by app/server.py (run.bat) */
 const local = { token: null, model: "sonnet", dataDir: null, reader: null, lost: false, fastPoll: 0 };
@@ -965,20 +948,6 @@ function thumbFrom(bmp) {
   c.height = Math.max(1, Math.round(bmp.height * s));
   c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
   return c.toDataURL("image/jpeg", 0.72);
-}
-/* Always redrawn, never the original file: the redraw drops EXIF (location, device) and a Blob has no file name (#10).
-   2400 px is above what Claude reads at, so nothing is lost but one JPEG re-encode. */
-async function prepareImage(row, file) {
-  const src = converted.get(row.id) || file;
-  const bmp = await decode(src);
-  if (!bmp) return null;
-  const s = Math.min(1, 2400 / Math.max(bmp.width, bmp.height));
-  const c = document.createElement("canvas");
-  c.width = Math.round(bmp.width * s);
-  c.height = Math.round(bmp.height * s);
-  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
-  if (bmp.close) bmp.close();
-  return await new Promise(res => c.toBlob(b => res(b), "image/jpeg", 0.9));
 }
 
 /* Local app: a reduced copy (long side 1600 px) kept in data/미리보기 for the large view and for reading */
@@ -1919,16 +1888,9 @@ function renderReader() {
     }[reader.state] || "";
     return;
   }
-  const inApp = desk.state === "ready" || desk.state === "prompt" || desk.state === "denied" || desk.state === "blocked";
   const msg = {
     loading: "사진 판독 기능을 준비하는 중입니다.",
-    ready: "<b>숫자는 Claude가 사진을 보고 읽습니다.</b> 처음 읽을 때 허용할지 한 번 묻고, 읽을 때마다 내 Claude 사용량이 조금 쓰입니다. 잘못 읽은 숫자는 표에서 눌러 고칠 수 있습니다.",
-    off: !canUse()
-      ? `<b>서버 없이 연 파일이라 숫자 자동 판독은 꺼져 있습니다.</b> 찍은 날짜와 위치는 그대로 읽고, 거리는 표에 직접 입력합니다. 숫자 자동 판독, HEIC 변환, 파일 저장은 <code>run.bat</code>으로 열면 쓸 수 있습니다.`
-      : inApp
-      ?"<b>이 창에서는 숫자 자동 판독을 쓸 수 없습니다.</b> Claude 앱에 로그인돼 있는지 확인해 주세요. 찍은 날짜와 위치는 그대로 읽고, 거리는 표에 직접 입력할 수 있습니다."
-      : "<b>이 화면에서는 숫자 자동 판독을 쓸 수 없습니다.</b> 찍은 날짜와 위치는 그대로 읽고, 거리는 표에 직접 입력할 수 있습니다. claude.ai나 Claude 앱에서 열면 자동 판독이 켜집니다.",
-    declined: "<b>Claude 사용을 허용하지 않아 숫자 자동 판독이 꺼졌습니다.</b> 거리는 표에 직접 입력해 주세요. 창을 새로 열면 다시 물어봅니다.",
+    off: `<b>서버 없이 연 파일이라 숫자 자동 판독은 꺼져 있습니다.</b> 찍은 날짜와 위치는 그대로 읽고, 거리는 표에 직접 입력합니다. 숫자 자동 판독, HEIC 변환, 파일 저장은 <code>run.bat</code>으로 열면 쓸 수 있습니다.`,
   }[reader.state];
   $("#reader").innerHTML = msg;
 }
@@ -2046,13 +2008,7 @@ const readerReady = (async () => {
         }
       }
     }
-    const s = canUse() ? await window.claude.use("sample") : null;
-    if (!s) { reader.state = "off"; return; }
-    const lim = await s.limits().catch(() => null);
-    if (!lim || !lim.images) { reader.state = "off"; return; }
-    reader.sample = s;
-    reader.limits = lim;
-    reader.state = "ready";
+    reader.state = "off";
   } catch (_) {
     reader.state = "off";
   } finally {
@@ -2063,32 +2019,11 @@ const readerReady = (async () => {
   }
 })();
 
-function tolerantJson(text) {
-  try { return JSON.parse(text); } catch (_) {}
-  const a = text.indexOf("{"), b = text.lastIndexOf("}");
-  if (a >= 0 && b > a) { try { return JSON.parse(text.slice(a, b + 1)); } catch (_) {} }
-  throw { code: "invalid_json" };
-}
-async function askJson(opts) {
-  const s = reader.sample;
-  if (typeof s.json === "function") return s.json(PROMPT, opts);
-  const { text } = await s(PROMPT, opts);
-  return tolerantJson(text);
-}
-
 function pump() {
-  if (desk.state === "local") {
-    while (active < LOCAL_PARALLEL && queue.length) {
-      const ids = queue.splice(0, LOCAL_BATCH);
-      active++;
-      readBatch(ids).finally(() => { active--; pump(); renderProgress(); });
-    }
-    return;
-  }
-  while (active < MAX_ACTIVE && queue.length) {
-    const id = queue.shift();
+  while (active < LOCAL_PARALLEL && queue.length) {
+    const ids = queue.splice(0, LOCAL_BATCH);
     active++;
-    readRow(id).finally(() => { active--; pump(); renderProgress(); });
+    readBatch(ids).finally(() => { active--; pump(); renderProgress(); });
   }
 }
 let pumpQueued = false;
@@ -2107,7 +2042,6 @@ function stopAll(status, note) {
     const r = rows.find(x => x.id === id);
     if (r) { r.status = status; r.note = note || ""; }
   }
-  for (const c of ctrls.values()) c.abort();
   for (const c of localCtrls) c.abort();
   if (desk.state === "local" && localCtrls.size) post("/api/cancel").catch(() => {});
 }
@@ -2205,65 +2139,6 @@ function heicNote() {
   if (desk.state === "ready" || desk.state === "local") return "Windows에서 HEIC를 열지 못했습니다. Microsoft Store의 'HEIF 이미지 확장'을 설치하거나 JPG로 올려 주세요";
   if (desk.state === "install" || desk.state === "installed") return "HEIC는 PC 앱에서 열면 자동으로 변환해 읽습니다. 지금은 거리를 직접 입력하거나 JPG로 올려 주세요";
   return "이 화면에서 열 수 없는 사진 형식입니다. JPG로 올리거나 거리를 직접 입력해 주세요";
-}
-
-async function readRow(id) {
-  const row = rows.find(r => r.id === id);
-  if (!row) return;
-  const file = files.get(id);
-  if (!file) { row.status = "stopped"; render(); return; }
-  if (reader.state !== "ready") { row.status = "manual"; render(); return; }
-  row.status = "reading";
-  row.note = "";
-  render();
-  const img = await prepareImage(row, file);
-  if (!rows.includes(row)) return;
-  if (!img) {
-    row.status = "unsupported";
-    row.note = heicNote();
-    render(); save();
-    return;
-  }
-  const ctl = new AbortController();
-  ctrls.set(id, ctl);
-  try {
-    const opts = { images: [img], modelTier: "default", signal: ctl.signal };
-    if (row.fresh) opts.cache = false;
-    const result = await askJson(opts);
-    if (rows.includes(row)) apply(row, result);
-  } catch (e) {
-    const code = e && e.code;
-    if (code === "cancelled") {
-      row.status = "stopped"; row.note = "판독을 중지했습니다";
-    } else if (code === "not_granted") {
-      reader.state = "declined";
-      row.status = "manual"; row.note = "";
-      stopAll("manual");
-      renderReader();
-    } else if (["sampling_disabled", "not_declared", "capability_disabled", "capability_removed", "images_unavailable"].includes(code)) {
-      reader.state = "off";
-      row.status = "manual"; row.note = "";
-      stopAll("manual");
-      renderReader();
-    } else if (code === "rate_limited") {
-      row.status = "failed";
-      row.note = e.reason === "usage_limit" ? "Claude 사용 한도에 닿았습니다. 나중에 다시 읽어 주세요" : "한꺼번에 요청이 많았습니다. 잠시 뒤 다시 읽어 주세요";
-      stopAll("stopped", "판독을 멈췄습니다. 잠시 뒤 다시 읽어 주세요");
-    } else if (code === "session_expired") {
-      row.status = "failed"; row.note = "로그인이 만료됐습니다. 다시 로그인한 뒤 읽어 주세요";
-      stopAll("stopped", "로그인 후 다시 읽어 주세요");
-    } else if (code === "image_rejected") {
-      row.status = "failed"; row.note = "이 사진은 보낼 수 없습니다. 다른 파일로 올려 주세요";
-    } else if (code === "refused" || code === "empty_completion" || code === "invalid_json") {
-      row.status = "failed"; row.note = "숫자를 읽지 못했습니다. 속성에서 다시 읽거나 직접 입력해 주세요";
-    } else {
-      row.status = "failed"; row.note = "연결이 끊겨 멈췄습니다. 속성에서 다시 읽어 주세요";
-    }
-  } finally {
-    ctrls.delete(id);
-    delete row.fresh;
-    render(); save();
-  }
 }
 
 /* ---------- adding photos ---------- */
@@ -2780,9 +2655,7 @@ function removeRow(id) {
   if (i < 0) return;
   const qi = queue.indexOf(id);
   if (qi >= 0) queue.splice(qi, 1);
-  const c = ctrls.get(id);
   const [r] = rows.splice(i, 1);
-  if (c) c.abort();
   const file = files.get(id), conv = converted.get(id);
   files.delete(id); converted.delete(id);
   openDetails.delete(id);

@@ -675,8 +675,9 @@ const desk = { state: "none", savedAt: null, error: null };
 const local = { token: null, model: "sonnet", dataDir: null, reader: null, lost: false, fastPoll: 0 };
 /* Local app mode: what records.json held when this window last read or saved it (issue #11).
    rev: the file's save number. base: the rows as JSON at that point. saved: ids known to be in the file
-   (null: a browser copy from before this was kept). stale: a window of an earlier run (403), which must not save. */
-const sync = { rev: null, base: null, saved: null, stale: false };
+   (null: a browser copy from before this was kept). stale: a window of an earlier run (403), which must not save.
+   unread: the rows this window opened with, as JSON, while it has not read the file yet (the first read failed, #15). */
+const sync = { rev: null, base: null, saved: null, stale: false, unread: null };
 const LOCAL_BATCH = 5, LOCAL_PARALLEL = 2;
 const localCtrls = new Set();
 let inspDone = 0, inspTotal = 0;
@@ -1080,21 +1081,44 @@ const isRev = v => Number.isInteger(v) && v >= 0;
    A row only in the browser copy is kept if it never reached the file (a save that failed);
    one that was in the file before and is gone now was deleted in another window, so it stays deleted. */
 function mergeLoaded(d) {
-  if (!d || typeof d !== "object") return;
-  if (Array.isArray(d.rows)) {
-    const fileRows = d.rows.filter(r => r && typeof r.id === "string").map(migrate);
-    const ids = new Set(fileRows.map(r => r.id));
-    // no records.json yet (new data folder): every row of the browser copy comes back, as before
-    const known = isRev(d.rev) || fileRows.length ? sync.saved : null;
-    rows = fileRows.concat(rows.filter(r => !ids.has(r.id) && !(known && known.has(r.id))));
-    sync.base = JSON.stringify({ rows: fileRows });
-    sync.saved = ids;
-  }
+  if (!d || typeof d !== "object" || !Array.isArray(d.rows)) return false;   // not read: see readBeforeFirstSave (#15)
+  const fileRows = d.rows.filter(r => r && typeof r.id === "string").map(migrate);
+  const ids = new Set(fileRows.map(r => r.id));
+  // no records.json yet (new data folder): every row of the browser copy comes back, as before
+  const known = isRev(d.rev) || fileRows.length ? sync.saved : null;
+  rows = fileRows.concat(rows.filter(r => !ids.has(r.id) && !(known && known.has(r.id))));
+  sync.base = JSON.stringify({ rows: fileRows });
+  sync.saved = ids;
   sync.rev = isRev(d.rev) ? d.rev : 0;
   if (Array.isArray(d.importedSources)) d.importedSources.forEach(k => importedSources.add(k));
   if (rows.length) showExamples = false;
   desk.savedAt = d.savedAt ? new Date(d.savedAt) : null;
   scheduleDedupe();
+  return true;
+}
+/* The rows this window opened with that the file is known to hold: those in savedIds, or, for a browser copy
+   from before savedIds was kept, those the file still has (fileIds; unknown until the file is read). */
+function openedBase(fileIds) {
+  const opened = JSON.parse(sync.unread).rows;
+  const known = sync.saved || fileIds;
+  return JSON.stringify({ rows: known ? opened.filter(r => r && known.has(r.id)) : opened });
+}
+/* The first read of records.json failed when this window opened (#15), so it does not know what it would write
+   over, nor the file's rev. Before the first write, read the file and merge as a 409 does, against the rows this
+   window opened with: rows it has not touched since take the file's values, and a row it knew as saved that the
+   file no longer has was deleted in another window and stays deleted (the same rule as mergeLoaded).
+   If the file still cannot be read, nothing is written; the browser copy keeps this window's rows. */
+async function readBeforeFirstSave() {
+  let d = null;
+  try { d = await api("/api/records"); } catch (_) {}
+  if (!d || d.error || !Array.isArray(d.rows)) {
+    throw new Error("기록 파일을 읽지 못해 파일에 쓰지 않았습니다. 이 창의 기록은 브라우저에 남아 있습니다. run.bat 창이 켜져 있는지 확인해 주세요. records.json이 망가졌다면 기록 저장 위치 폴더의 records.prev.json이나 백업 폴더의 사본을 records.json으로 바꿔 넣어 되살릴 수 있습니다");
+  }
+  const fileIds = new Set(d.rows.filter(r => r && typeof r.id === "string").map(r => r.id));
+  if (!isRev(d.rev) && !fileIds.size) sync.saved = null;   // no records.json yet: every row comes back, as in mergeLoaded
+  sync.base = openedBase(fileIds);
+  sync.unread = null;
+  return mergeLatest(d);
 }
 function snapshot() {
   return { version: FORMAT_VERSION, rows, importedSources: [...importedSources], dismissedExamples: !showExamples };
@@ -1119,10 +1143,10 @@ function save() {
 }
 const busyRow = r => r.status === "reading" || r.status === "queued" || r.status === "inspecting";
 /* What this window changed since it last read or saved the file: rows added or edited, and ids it deleted */
-function localChanges() {
+function localChanges(baseJson = sync.base) {
   const base = new Map();
-  if (sync.base) {
-    try { for (const r of JSON.parse(sync.base).rows || []) if (r && typeof r.id === "string") base.set(r.id, JSON.stringify(r)); } catch (_) {}
+  if (baseJson) {
+    try { for (const r of JSON.parse(baseJson).rows || []) if (r && typeof r.id === "string") base.set(r.id, JSON.stringify(r)); } catch (_) {}
   }
   const here = new Set(rows.map(r => r.id));
   const edited = rows.filter(r => base.get(r.id) !== JSON.stringify(r));
@@ -1134,8 +1158,8 @@ function localChanges() {
 }
 /* Another window saved first (409): read the latest file and put this window's changes back on top of it.
    Rows this window did not touch take the file's values in place, so rows being read keep their objects. */
-async function mergeLatest() {
-  const d = await api("/api/records");
+async function mergeLatest(d) {
+  if (!d) d = await api("/api/records");
   if (!d || d.error || !Array.isArray(d.rows)) throw new Error("최신 기록을 읽지 못했습니다");
   const { changed, deleted, edited } = localChanges();
   const mine = new Map(changed.map(r => [r.id, r]));
@@ -1169,7 +1193,8 @@ function writeLocalRecords() {
   const STALE = "이 창은 지난 실행에서 열린 창이라 저장할 수 없습니다. 새로 열린 창을 쓰고 이 창은 닫아 주세요";
   writeChain = writeChain.then(async () => {
     if (sync.stale) throw new Error(STALE);
-    let reapplied = 0, merges = 0;
+    let reapplied = 0, merges = 0, caughtUp = false;
+    if (sync.unread !== null) { reapplied = await readBeforeFirstSave(); caughtUp = true; }
     for (;;) {
       const data = snapshot();
       const body = JSON.stringify({ ...data, rev: isRev(sync.rev) ? sync.rev : 0, savedAt: new Date().toISOString() });
@@ -1192,6 +1217,7 @@ function writeLocalRecords() {
         if (merges) toast(reapplied
           ? `다른 창에서 먼저 저장한 기록을 불러와 합쳤습니다. 이 창에서 바꾼 ${reapplied}건을 다시 적용해 저장했습니다.`
           : "다른 창에서 먼저 저장한 기록을 불러왔습니다.");
+        else if (caughtUp && reapplied) toast(`기록 파일을 다시 읽어 합쳤습니다. 이 창에서 바꾼 ${reapplied}건을 적용해 저장했습니다.`);
         return;
       }
       if (r.error === "conflict" && merges < 3) { merges++; reapplied = Math.max(reapplied, await mergeLatest()); continue; }
@@ -1204,7 +1230,7 @@ function writeLocalRecords() {
     }
   }).catch(e => {
     if (!sync.stale) storeLocal(snapshot());   // the server could not be reached: keep this window's rows in the browser
-    const { edited, deleted } = localChanges();
+    const { edited, deleted } = localChanges(sync.unread !== null ? openedBase() : sync.base);
     const n = edited.length + deleted.size;
     desk.error = `기록 파일을 저장하지 못했습니다${n ? ` (저장 안 된 기록 ${n}건)` : ""}: ` + String(e && e.message || e);
   }).finally(renderAppbar);
@@ -2178,7 +2204,9 @@ const readerReady = (async () => {
       if (p && p.ok) {
         desk.state = "local";
         applyPing(p);
-        try { mergeLoaded(await api("/api/records")); } catch (_) {}
+        let d = null;
+        try { d = await api("/api/records"); } catch (_) {}
+        if (!mergeLoaded(d)) sync.unread = JSON.stringify({ rows });   // read again before the first write (#15)
         setInterval(localPing, 30000);
         setInterval(() => { if (local.fastPoll > 0) { local.fastPoll--; localPing(); } }, 3000);
         return;

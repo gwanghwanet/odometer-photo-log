@@ -661,7 +661,6 @@ const queue = [];
 let active = 0;
 const MAX_ACTIVE = 2;
 const reader = { state: "loading", sample: null, limits: null };
-let downloads;                     // undefined until known, null when this view cannot save files
 const desk = { api: null, state: "none", importDir: "~/Downloads", scan: null, savedAt: null, error: null };
 /* Local app mode: the page is served by app/server.py (run.bat) */
 const local = { token: null, model: "sonnet", dataDir: null, reader: null, lost: false, fastPoll: 0 };
@@ -1859,7 +1858,6 @@ function render() {
   $("#csv").disabled = !hasReal;
   $("#copy").disabled = !hasReal;
   $("#clear").disabled = !hasReal;
-  $("#csv").hidden = downloads === null && desk.state !== "ready" && canUse();
   $("#xlsx").hidden = desk.state !== "local";
   $("#xlsx").disabled = !hasReal;
   renderProgress();
@@ -2063,10 +2061,6 @@ const readerReady = (async () => {
     render();
     scheduleDedupe();
   }
-})();
-(async () => {
-  try { downloads = canUse() ? await window.claude.use("downloads") : null; } catch (_) { downloads = null; }
-  render();
 })();
 
 function tolerantJson(text) {
@@ -2571,26 +2565,13 @@ $("#csv").addEventListener("click", async () => {
     else toast(`data 폴더에 ${csvName()} 파일로 저장했습니다.`, "폴더에서 보기", () => post("/api/open", { path: r.path }).catch(() => {}));
     return;
   }
-  if (!canUse()) {
-    // opened straight from disk: an ordinary browser download works here
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    a.download = csvName();
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    toast(`${csvName()} 파일을 내려받았습니다.`);
-    return;
-  }
-  if (!downloads) { toast("이 화면에서는 파일 저장을 쓸 수 없습니다. 표 복사를 써 주세요."); return; }
-  try {
-    await downloads.save({ filename: csvName(), data: csv });
-  } catch (e) {
-    const c = e && e.code;
-    if (c === "declined") return;
-    if (c === "rate_limited") toast("저장 창이 이미 열려 있습니다. 잠시 뒤 다시 눌러 주세요.");
-    else if (c === "host_unavailable") toast("이 앱에서는 파일을 저장할 수 없습니다. 브라우저나 컴퓨터에서 열어 저장해 주세요.");
-    else toast("파일을 저장하지 못했습니다. 표 복사를 써 주세요.");
-  }
+  // opened straight from disk: an ordinary browser download works here
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  a.download = csvName();
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast(`${csvName()} 파일을 내려받았습니다.`);
 });
 $("#xlsx").addEventListener("click", async () => {
   const b = $("#xlsx");

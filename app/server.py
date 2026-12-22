@@ -48,6 +48,7 @@ ENV_FILE = os.path.join(ROOT, ".env")
 DATA_DIR = os.path.abspath(os.environ.get("ODOLOG_DATA_DIR") or os.path.join(ROOT, "data"))
 CARLOG_DIR = os.path.join(DATA_DIR, "차계부")
 RECORDS = os.path.join(DATA_DIR, "records.json")
+ENTERED = os.path.join(DATA_DIR, "entered.json")   # "입력함" marks of the 차계부에 빠진 기록 panel (docs/data-format.md)
 PREVIEW_MAX_BYTES = 8 * 1024 * 1024
 PREVIEW_NAME = re.compile(r"^[\w\-]{1,100}\.jpg$")
 HEIC_PS1 = os.path.join(APP_DIR, "heic_to_jpg.ps1")
@@ -297,13 +298,17 @@ def _is_rev(v) -> bool:
     return isinstance(v, int) and not isinstance(v, bool) and v >= 0
 
 
-def _read_records() -> dict | None:
+def _read_json(path: str) -> dict | None:
     try:
-        with open(RECORDS, encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             d = json.load(f)
         return d if isinstance(d, dict) else None
     except Exception:
         return None
+
+
+def _read_records() -> dict | None:
+    return _read_json(RECORDS)
 
 
 def save_records(payload: dict) -> int:
@@ -450,6 +455,64 @@ def carlog_data() -> dict:
     data = {"ok": True, "file": os.path.basename(path), "mtime": key[1], "rows": rows}
     _carlog_cache.update(key=key, data=data)
     return data
+
+
+# ---------- "입력함" marks (data/entered.json, issue #13) ----------
+ENTERED_VERSION = 1
+MARK_UNITS = ("day", "week", "month", "photo")
+entered_lock = threading.Lock()  # separate from records_lock: the two files never block each other
+
+
+class EnteredUnreadable(Exception):
+    """data/entered.json exists but is not valid JSON; it is left as it is, never overwritten."""
+
+
+def _clean_marks(marks) -> list:
+    """The marks worth keeping: an id, a known unit and at least one photo id each; the first of an id wins."""
+    out, seen = [], set()
+    for m in marks if isinstance(marks, list) else []:
+        if not isinstance(m, dict):
+            continue
+        mid, unit, photos = m.get("id"), m.get("unit"), m.get("photos")
+        if not (isinstance(mid, str) and 0 < len(mid) <= 160 and unit in MARK_UNITS and isinstance(photos, list)) or mid in seen:
+            continue
+        photos = [x for x in photos if isinstance(x, str) and 0 < len(x) <= 100][:5000]
+        if not photos:
+            continue
+        seen.add(mid)
+        at = m.get("at")
+        out.append({"id": mid, "unit": unit, "photos": photos, "at": at[:40] if isinstance(at, str) else None})
+    return out
+
+
+def read_entered() -> dict:
+    """The marks file as the page reads it; an empty one (rev 0) when there is no file yet."""
+    if not os.path.exists(ENTERED):
+        return {"version": ENTERED_VERSION, "rev": 0, "savedAt": None, "marks": []}
+    d = _read_json(ENTERED)
+    if d is None:
+        raise EnteredUnreadable()
+    rev = d.get("rev")
+    return {"version": ENTERED_VERSION, "rev": rev if _is_rev(rev) else 0,
+            "savedAt": d.get("savedAt") if isinstance(d.get("savedAt"), str) else None, "marks": _clean_marks(d.get("marks"))}
+
+
+def save_entered(payload: dict) -> int:
+    """Write data/entered.json and return its new rev, with the same rev check as save_records:
+    payload["rev"] is the rev the window last read or saved, and a file that has moved on raises SaveConflict."""
+    with entered_lock:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        rev = read_entered()["rev"]
+        base = payload.get("rev")
+        if (base if _is_rev(base) else 0) != rev:
+            raise SaveConflict(rev)
+        out = {"version": ENTERED_VERSION, "rev": rev + 1, "savedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+               "marks": _clean_marks(payload.get("marks"))}
+        tmp = ENTERED + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(out, f, ensure_ascii=False)
+        os.replace(tmp, ENTERED)
+        return rev + 1
 
 
 def _fuel_and_drive_rows(records) -> tuple[list, list, int, int]:
@@ -753,6 +816,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                     "carlogMtime": os.path.getmtime(car) if car else None})
         if path == "/api/carlog":
             return self._json(200, carlog_data())
+        if path == "/api/entered":
+            try:
+                return self._json(200, read_entered())
+            except EnteredUnreadable:
+                return self._json(500, {"error": "bad_file", "message": "data/entered.json 파일을 읽지 못했습니다"})
         if path == "/api/records":
             if os.path.exists(RECORDS):
                 with open(RECORDS, "rb") as f:
@@ -810,6 +878,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 except SaveConflict as c:
                     return self._json(409, {"error": "conflict", "rev": c.rev})
                 return self._json(200, {"ok": True, "path": RECORDS, "rev": rev})
+            if path == "/api/entered":
+                if not isinstance(data, dict) or not isinstance(data.get("marks"), list):
+                    return self._json(400, {"error": "bad_request"})
+                try:
+                    rev = save_entered(data)
+                except SaveConflict as c:
+                    return self._json(409, {"error": "conflict", "rev": c.rev})
+                except EnteredUnreadable:
+                    return self._json(500, {"error": "bad_file", "message": "data/entered.json 파일을 읽지 못해 저장하지 않았습니다"})
+                return self._json(200, {"ok": True, "rev": rev})
             if path == "/api/csv":
                 os.makedirs(DATA_DIR, exist_ok=True)
                 target = os.path.join(DATA_DIR, safe_csv_name(data.get("name")))

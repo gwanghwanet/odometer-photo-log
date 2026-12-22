@@ -67,7 +67,11 @@
    - 같은 주유(총 주행거리 5 km·2일 이내)와 같은 날 같은 총 주행거리(1 km 이내)의 주행은 한 줄로 합칩니다.
    - 차계부 기록은 읽기만 합니다. 엑셀·CSV 저장과 표 복사에는 사진 기록만 들어갑니다.
    - 읽을 수 있는 시트 이름과 머리글, 가져오기 방식은 [docs/data-format.md](docs/data-format.md)에 있습니다.
-6. **연도·월·주 묶음:** 표는 연도 → 월 → 주로 묶여 접고 펼칠 수 있습니다. 주는 월요일부터 일요일까지이고, 달이 바뀌면 그 달 안에서 끊습니다(달의 첫 주와 마지막 주는 7일보다 짧을 수 있음). 처음에는 가장 최근 묶음만 펼쳐지고, 접고 펼친 상태는 기록 파일이 아니라 이 브라우저에만 남습니다.
+6. **차계부에 빠진 기록:** 차계부 파일이 있으면 도구 줄에 **차계부에 빠진 기록 N건** 단추가 생깁니다. 차계부에 그날 같은 종류의 기록이 없는 사진을 차계부 앱에 넣을 값(날짜, 총 주행거리, 메모, 주유는 금액·단가·주유량·장소명)으로 보여 주고, 값마다 복사 단추가 있습니다.
+   - 주행은 일·주·월 중 고른 단위로 묶고(주는 월~일, 달이 바뀌면 끊음), 주유는 사진 1장씩입니다.
+   - 차계부에 넣은 기록은 **입력함으로 표시**해 둡니다. 표시는 `data/entered.json`에 저장되고, 단위를 바꿔도 같은 사진이면 이어집니다. **입력함 숨기기**로 남은 것만 볼 수 있습니다.
+   - 고르는 기준, 메모 계산, 표시 파일 형식은 [docs/data-format.md](docs/data-format.md)에 있습니다.
+7. **연도·월·주 묶음:** 표는 연도 → 월 → 주로 묶여 접고 펼칠 수 있습니다. 주는 월요일부터 일요일까지이고, 달이 바뀌면 그 달 안에서 끊습니다(달의 첫 주와 마지막 주는 7일보다 짧을 수 있음). 처음에는 가장 최근 묶음만 펼쳐지고, 접고 펼친 상태는 기록 파일이 아니라 이 브라우저에만 남습니다.
 
 다시 켠 뒤 같은 폴더를 한 번 더 고르면 이미 읽은 사진은 그대로 두고, 읽다 만 사진만 다시 읽습니다.
 
@@ -77,6 +81,7 @@
 data/
   records.json        사진 기록 (기록 형식 v2, docs/data-format.md)
   records.prev.json   이번 실행에서 처음 저장하기 직전의 기록
+  entered.json        차계부에 빠진 기록 중 "입력함"으로 표시한 것
   백업/               기록이 5건 이상 한꺼번에 줄어드는 저장 직전의 기록 (최근 10개)
   미리보기/           긴 변 1600px 축소 사진 (큰 화면 보기와 판독에 씀)
   차계부/             차계부 내보내기 .xlsx를 넣는 곳 (차계부 함께 보기는 여기만 읽음)
@@ -145,6 +150,6 @@ data/
 
 ## English summary
 
-**Odometer Photo Log** is a local, single-PC tool that turns photos of a car's instrument cluster into a driving log. It reads the date and location from each photo's EXIF data and reads the dashboard numbers (odometer, trip distance, fuel economy, drive time) through the Claude API with **your own Anthropic API key**. Without a key it runs in manual-entry mode. Records stay in a local `data/` folder and can be exported to CSV or to an Excel workbook laid out like a car-log app's export (it can also read Macarong exports). Tested only with Korean-language clusters of Kia and Hyundai combustion-engine cars. Requires Python 3.10+; `run.bat` and HEIC conversion are Windows-only.
+**Odometer Photo Log** is a local, single-PC tool that turns photos of a car's instrument cluster into a driving log. It reads the date and location from each photo's EXIF data and reads the dashboard numbers (odometer, trip distance, fuel economy, drive time) through the Claude API with **your own Anthropic API key**. Without a key it runs in manual-entry mode. Records stay in a local `data/` folder and can be exported to CSV or to an Excel workbook laid out like a car-log app's export (it can also read Macarong exports). With a car-log export it can list the photos that are missing from the car log, ready to copy into the car-log app, and remember which ones you have entered (`data/entered.json`). Tested only with Korean-language clusters of Kia and Hyundai combustion-engine cars. Requires Python 3.10+; `run.bat` and HEIC conversion are Windows-only.
 
 Bug reports and suggestions are welcome as Issues. Pull requests are not accepted. MIT licensed.

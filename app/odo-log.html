@@ -1,11 +1,9 @@
 <title>계기판 사진 기록</title>
-<meta name="claude:viewport-fit-sides" content="cover">
-<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap">
 <style>
-/* Layout: one working column. App bar (install / PC folders), upload strip, a one-line summary, then the log table, which folds into cards on phones. */
+/* Layout: one working column. App bar (local app: number reading and data folder), upload strip, a one-line summary, then the log table, which folds into cards on phones. */
 /*
  * Colors and type follow the Colophon skin of the Gwanghwa.log blog (Colophon 1.1.2, skin/style.css):
  * an editorial page on cream "newsprint", sections divided by rules instead of boxes,
@@ -117,7 +115,7 @@ header p { margin: 8px 0 0; color: var(--ink-2); font-weight: 300; max-width: 66
 .btn.primary:hover:not(:disabled) { background: var(--accent-fill-hover); border-color: var(--accent-fill-hover); color: var(--accent-ink); }
 .btn.danger-armed { border-color: var(--bad); color: var(--bad); background: var(--bad-soft); }
 
-/* App bar: install button in a browser, folder tools in the installed app */
+/* App bar: shown only when the local app (app/server.py) serves the page */
 .appbar {
   display: flex; flex-direction: column; gap: 10px;
   padding: 12px 0; background: transparent;
@@ -624,7 +622,7 @@ let showExamples = true;
 let view = "all";
 let importedSources = new Set();   // zip / folder files already brought in
 const files = new Map();           // row id -> File (this session only)
-const converted = new Map();       // row id -> JPEG made from a HEIC (installed app only)
+const converted = new Map();       // row id -> JPEG made from a HEIC (local app, /api/heic)
 const openDetails = new Set();
 const queue = [];
 let active = 0;
@@ -1852,8 +1850,7 @@ function toast(msg, actionLabel, action) {
   toastTimer = setTimeout(() => { t.hidden = true; }, actionLabel ? 7000 : 4500);
 }
 
-/* ---------- Claude reader ---------- */
-const canUse = () => !!(window.claude && window.claude.use);
+/* ---------- number reading (local app) ---------- */
 function applyPing(p) {
   local.dataDir = p.dataDir || local.dataDir;
   local.template = p.template || null;
@@ -1888,19 +1885,17 @@ async function localPing() {
 }
 const readerReady = (async () => {
   try {
-    if (!canUse()) {
-      const meta = document.querySelector('meta[name="odolog-token"]');
-      if (meta && meta.content && /^https?:$/.test(location.protocol)) {
-        local.token = meta.content;
-        const p = await api("/api/ping");
-        if (p && p.ok) {
-          desk.state = "local";
-          applyPing(p);
-          try { mergeLoaded(await api("/api/records")); } catch (_) {}
-          setInterval(localPing, 30000);
-          setInterval(() => { if (local.fastPoll > 0) { local.fastPoll--; localPing(); } }, 3000);
-          return;
-        }
+    const meta = document.querySelector('meta[name="odolog-token"]');
+    if (meta && meta.content && /^https?:$/.test(location.protocol)) {
+      local.token = meta.content;
+      const p = await api("/api/ping");
+      if (p && p.ok) {
+        desk.state = "local";
+        applyPing(p);
+        try { mergeLoaded(await api("/api/records")); } catch (_) {}
+        setInterval(localPing, 30000);
+        setInterval(() => { if (local.fastPoll > 0) { local.fastPoll--; localPing(); } }, 3000);
+        return;
       }
     }
     reader.state = "off";
